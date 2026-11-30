@@ -163,6 +163,95 @@ function elements() {
   };
 }
 
+function homeDevicesPage() {
+  const $ = elements();
+  const state = {};
+  const requests = [];
+  $('app').hidden = $('homeDevices').hidden = true;
+  $('homeDevices').setAttribute = (name, value) => { $('homeDevices')[name] = value; };
+  const context = vm.createContext({
+    $, state, location: {hash: ''},
+    api(path) {
+      assert.equal(path, 'bootstrap');
+      return new Promise((resolve, reject) => requests.push({resolve, reject}));
+    },
+    renderBoot(data) { state.boot = data; $('app').hidden = false; },
+    renderDeviceList() {}, renderSystemStatus() {}, renderScenarioDevices() {}, toast() {},
+  });
+  vm.runInContext(pageFunction('function setHomeDevicesState(', 'function showDeny(') +
+    pageFunction('function showDeny(', '\nfunction '), context);
+  return {$, requests, load: context.loadBoot};
+}
+
+test('home devices distinguishes loading, empty and populated bootstrap responses', async () => {
+  const {$, requests, load} = homeDevicesPage();
+  const first = load();
+  assert.equal($('loader').style.display, 'flex');
+  assert.equal($('homeDevices')['aria-busy'], 'true');
+  assert.match($('homeDevicesStatus').textContent, /Загружаем/);
+  assert.equal(load(), first);
+  assert.equal(requests.length, 1);
+  requests[0].resolve({status: 200, data: {ok: true, sources: []}});
+  await first;
+  assert.equal($('homeDevices')['aria-busy'], 'false');
+  assert.equal($('homeDevices').hidden, true);
+  assert.match($('homeDevicesStatus').textContent, /Устройств пока нет/);
+  assert.equal($('homeDevicesRetry').hidden, true);
+
+  const next = load();
+  requests[1].resolve({status: 200, data: {ok: true, sources: [{source_name: 'Test PC'}]}});
+  await next;
+  assert.equal($('homeDevices').hidden, false);
+  assert.equal($('homeDevicesStatus').textContent, '');
+});
+
+test('failed device refresh hides stale rows and retries the same request once', async () => {
+  const {$, requests, load} = homeDevicesPage();
+  const first = load();
+  const populated = {status: 200, data: {ok: true, sources: [{source_name: 'Test PC'}]}};
+  requests[0].resolve(populated);
+  await first;
+
+  const refresh = load();
+  assert.equal($('homeDevices').hidden, false);
+  assert.match($('homeDevicesStatus').textContent, /Обновляем/);
+  requests[1].reject(new Error('offline'));
+  await refresh;
+  assert.equal($('app').hidden, false);
+  assert.equal($('homeDevices').hidden, true);
+  assert.equal($('homeDevices')['aria-busy'], 'false');
+  assert.match($('homeDevicesStatus').textContent, /Не удалось/);
+  assert.equal($('homeDevicesRetry').hidden, false);
+
+  const retry = $('homeDevicesRetry').onclick();
+  assert.equal(load(), retry);
+  assert.equal(requests.length, 3);
+  assert.equal($('homeDevicesRetry').hidden, true);
+  requests[2].resolve(populated);
+  await retry;
+  assert.equal($('homeDevices').hidden, false);
+  assert.equal($('homeDevicesStatus').textContent, '');
+
+  const denied = load();
+  requests[3].resolve({status: 403, data: {ok: false}});
+  await denied;
+  assert.equal($('headStatus').textContent, 'Нет доступа');
+  assert.equal($('homeDevices').hidden, true);
+});
+
+test('initial bootstrap distinguishes service failure from denied access', async () => {
+  for (const [status, title] of [[503, 'Не удалось загрузить главную'], [401, 'Нет доступа'], [403, 'Нет доступа']]) {
+    const {$, requests, load} = homeDevicesPage();
+    const pending = load();
+    requests[0].resolve({status, data: {ok: false, detail: 'test response'}});
+    await pending;
+    assert.equal($('app').hidden, true);
+    assert.equal($('deny').style.display, 'block');
+    assert.equal($('denyTitle').textContent, title);
+    assert.equal($('loader').style.display, 'none');
+  }
+});
+
 test('update status shows Git and authorization failures instead of success', async () => {
   for (const response of [
     {status: 200, data: {ok: true, has_updates: false, errors: ['git fetch failed']}},

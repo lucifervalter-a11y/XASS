@@ -21,7 +21,7 @@
 </script>
 </head>
 <body>
-<div class="screen" id="gate"><div class="loader" id="loader"><div class="spin"></div><span>Подключение к XASS…</span></div><div class="login" id="login"><img src="/assets/xass-app-icon-512.png" alt="XASS"><h1>XASS</h1><p>Войдите Telegram-аккаунтом владельца, чтобы управлять системой с iPhone и рабочего стола.</p><div class="widget" id="telegramWidget"></div><button class="btn primary passkey-login" id="passkeyLoginBtn">Войти с Face ID / Passkey</button><div class="ios-help">На iPhone после входа: «Поделиться» → «На экран Домой». XASS откроется как отдельное приложение.</div></div><div class="deny" id="deny"><h2>Нет доступа</h2><p id="denyText">Не удалось подключиться.</p><button class="btn" id="retryBtn">Повторить</button></div></div>
+<div class="screen" id="gate"><div class="loader" id="loader"><div class="spin"></div><span>Подключение к XASS…</span></div><div class="login" id="login"><img src="/assets/xass-app-icon-512.png" alt="XASS"><h1>XASS</h1><p>Войдите Telegram-аккаунтом владельца, чтобы управлять системой с iPhone и рабочего стола.</p><div class="widget" id="telegramWidget"></div><button class="btn primary passkey-login" id="passkeyLoginBtn">Войти с Face ID / Passkey</button><div class="ios-help">На iPhone после входа: «Поделиться» → «На экран Домой». XASS откроется как отдельное приложение.</div></div><div class="deny" id="deny"><h2 id="denyTitle">Нет доступа</h2><p id="denyText">Не удалось подключиться.</p><button class="btn" id="retryBtn">Повторить</button></div></div>
 <div class="screen confirm-screen" id="confirmScreen" role="dialog" aria-modal="true" aria-labelledby="confirmTitle"><div class="confirm-card"><h2 id="confirmTitle">Подтвердите действие</h2><p id="confirmText"></p><div class="confirm-actions"><button class="btn" id="confirmCancel">Отмена</button><button class="btn danger" id="confirmYes">Продолжить</button></div></div></div>
 <div class="screen crop-screen" id="cropScreen" role="dialog" aria-modal="true" aria-labelledby="cropTitle"><div class="crop-card"><h2 id="cropTitle">Кадрирование аватара</h2><p class="row-sub">Настройте масштаб и положение. На сервер отправится только квадрат 512×512.</p><canvas id="avatarCropCanvas" width="512" height="512"></canvas><div class="crop-controls"><label class="crop-control"><span>Масштаб</span><input id="cropZoom" type="range" min="1" max="3" step="0.01" value="1"></label><label class="crop-control"><span>По горизонтали</span><input id="cropX" type="range" min="-100" max="100" step="1" value="0"></label><label class="crop-control"><span>По вертикали</span><input id="cropY" type="range" min="-100" max="100" step="1" value="0"></label></div><div class="confirm-actions" style="margin-top:18px"><button class="btn" id="cropCancel">Отмена</button><button class="btn primary" id="cropApply">Обрезать и загрузить</button></div></div></div>
 <div class="screen theme-modal-screen" id="themeModal" role="dialog" aria-modal="true" aria-labelledby="themeModalTitle"><div class="theme-modal-card"><div class="theme-modal-head"><div><h2 id="themeModalTitle">Оформление XASS</h2><p class="row-sub">Выберите стиль интерфейса и акцентный цвет</p></div><button class="btn theme-modal-close" id="themeModalClose" type="button" aria-label="Закрыть">×</button></div><div class="theme-grid" id="themeModalGrid"></div><div class="setup-divider" style="margin:16px 0"></div><div class="theme-accent-section"><div class="label" style="margin-bottom:8px"><span>Акцентный цвет (независимый)</span><button class="btn-link" id="modalResetAccentBtn" type="button" aria-label="Сбросить акцентный цвет к значению темы по умолчанию">По умолчанию</button></div><div class="theme-accent-picker-row"><input class="color-input theme-color-input" id="modalThemeAccentPicker" type="color" value="#376dff" aria-label="Выбор акцентного цвета"><div class="theme-swatches" id="modalThemeSwatches"></div></div><div class="row-sub" style="margin-top:8px">Тонкая настройка акцента поверх выбранной темы.</div></div></div></div>
@@ -40,7 +40,11 @@
    <button class="quick-chip" id="quickThemeBtn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="13.5" cy="6.5" r=".7" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".7" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".7" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".7" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>Тема</button>
   </div>
   <div class="section"><div class="section-head"><h2 class="section-title">Состояние</h2><span class="section-note" id="appVersion">—</span></div><div class="metrics" id="homeMetrics"></div></div>
-  <div class="section"><div class="section-head"><h2 class="section-title">Устройства</h2><button class="btn" data-view="tools">Управление</button></div><div class="line-list" id="homeDevices"></div></div>
+  <div class="section"><div class="section-head"><h2 class="section-title">Устройства</h2><button class="btn" data-view="tools">Управление</button></div>
+   <div class="row-sub" id="homeDevicesStatus" role="status"></div>
+   <button class="btn" type="button" id="homeDevicesRetry" hidden>Повторить загрузку</button>
+   <div class="line-list" id="homeDevices" aria-busy="false" hidden></div>
+  </div>
   <div class="section"><a class="home-site" id="homeOpenSite" href="/profile.php" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></svg><div><div class="row-title">Открыть публичный сайт</div><div class="row-sub">Проверить, как профиль выглядит для посетителей.</div></div><svg class="home-site-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></a></div>
   <div class="section"><div class="pwa-card"><div class="eyebrow">XASS на iPhone</div><div class="row-title" style="font-size:19px;margin-top:8px">Ссылка для домашнего экрана</div><p class="row-sub">Откройте её в Safari, войдите через Telegram и выберите «Поделиться» → «На экран Домой».</p><input class="pwa-url" id="pwaUrl" readonly aria-label="Ссылка XASS для iPhone"><div class="toolbar"><button class="btn primary" id="copyPwaLinkBtn">Копировать ссылку</button><button class="btn" id="sharePwaBtn">Отправить</button></div></div></div>
   <div class="section"><div class="feature feature-grid"><div><div class="eyebrow">Сейчас играет · <span id="homeSource">—</span></div><div class="weather-value" id="homeTrack">Нет свежих данных</div><div class="weather-detail" id="homeTrackHint">Музыкальный поиск доступен в отдельном разделе.</div></div><img class="feature-mark" src="/assets/xass-app-icon-192.png" alt=""></div></div>
@@ -316,8 +320,66 @@ function renderActionAudit(list=[]){const labels={agent_command:'Команда 
 async function loadAudit(){const params=new URLSearchParams({limit:'100'}),fields={device:'auditDevice',action:'auditAction',source:'auditSource',result:'auditResult',date_from:'auditFrom',date_to:'auditTo'};for(const [key,id] of Object.entries(fields)){const value=$(id).value;if(value)params.set(key,value)}const r=await api('audit?'+params);if(r.data?.ok)renderActionAudit(r.data.items||[]);else toast(r.data?.detail||'Не удалось загрузить журнал')}$('auditApply').onclick=loadAudit;
 function renderArchiveSummary(a={}){$('archiveSummary').innerHTML=[['Сообщения',a.messages||0],['Удалено',a.deleted||0],['Медиа',a.media||0],['ПК-хранилища',a.targets||0]].map(([name,value])=>'<div class="archive-number"><b>'+esc(value)+'</b><span>'+name+'</span></div>').join('')}
 function renderBoot(data){state.boot=data;state.owner=!!data.user?.is_owner;const version=data.app_version||'';$('appVersion').textContent='XASS '+version;$('headVersion').textContent=version||'—';$('headStatus').textContent='В сети';$('headDot').className='dot ok';$('helloTitle').textContent=(data.user?.first_name?'Привет, '+data.user.first_name+'.':'Система в сети.');$('homeMetrics').innerHTML=metricHtml(data.metrics);$('serverMetrics').innerHTML=metricHtml(data.metrics);$('homeDevices').innerHTML=deviceHtml((data.sources||[]).slice(0,3));$('homeDevices').classList.add('soft');$('deviceList').innerHTML=deviceHtml(data.sources||[],true);bindCommands();renderSettings(data.settings);renderScenarios(data.scenarios||[]);renderMusic(data.status);renderWeather(data.status?.weather);renderInstaller(data.windows_installer||{});renderPasskeys(data.passkeys||[]);renderActionAudit(data.admin_actions||[]);renderArchiveSummary(data.archive||{});$('vkAppId').value=data.vk_app_id||'';$('pwaUrl').value=state.iosPairLink||'Создайте одноразовую ссылку для iPhone';$('botFatherDomain').value=location.hostname;$('homeOpenSite').href=location.origin+'/profile.php';$('serviceList').innerHTML=Object.entries(data.services||{}).map(([name,value])=>'<div class="row"><div class="row-main"><div class="row-title">'+esc(name)+'</div></div><span class="status '+(value==='active'?'':'off')+'">'+esc(value)+'</span></div>').join('')||'<div class="empty">Сервисы не настроены.</div>';$('gate').style.display='none';$('app').hidden=false;$('tabs').hidden=false;$('logoutBtn').style.display=state.pwa?'inline-block':'none';loadPwaReadiness();loadConversations();document.dispatchEvent(new CustomEvent('xass:boot',{detail:data}))}
-let bootPromise=null;function loadBoot(){if(bootPromise)return bootPromise;const appVisible=!$('app').hidden;bootPromise=api('bootstrap').then(r=>{if(r.status!==200||!r.data?.ok)throw new Error(r.data?.detail||'Нет доступа');renderBoot(r.data);renderDeviceList();renderSystemStatus(r.data.system_status||{});renderScenarioDevices();$('logoutAllBtn').style.display=state.pwa?'inline-block':'none';const shortcut=location.hash.replace(/^#/,'');if(['tools','music','hermes'].includes(shortcut))showView(shortcut)}).catch(error=>{if(appVisible){$('headStatus').textContent='Нет связи с сервером';$('headDot').className='dot bad';toast(error.message||'Не удалось обновить данные')}else showDeny(error.message)}).finally(()=>{bootPromise=null});return bootPromise}
-function showDeny(text){$('loader').style.display='none';$('login').style.display='none';$('deny').style.display='block';$('denyText').textContent=text||'Не удалось подключиться.'}
+function setHomeDevicesState(phase) {
+  const list = $('homeDevices');
+  const status = $('homeDevicesStatus');
+  const hasDevices = Boolean(state.boot?.sources?.length);
+  list.setAttribute('aria-busy', String(phase === 'loading'));
+  $('homeDevicesRetry').hidden = phase !== 'error';
+  if (phase === 'loading') {
+    status.textContent = state.boot ? 'Обновляем список устройств…' : 'Загружаем список устройств…';
+  } else if (phase === 'error') {
+    list.hidden = true;
+    status.textContent = 'Не удалось загрузить список устройств.';
+  } else {
+    list.hidden = !hasDevices;
+    status.textContent = hasDevices ? '' : 'Устройств пока нет. Чтобы подключить первый ПК, откройте «Инструменты» → «Агенты».';
+  }
+}
+
+let bootPromise = null;
+function loadBoot() {
+  if (bootPromise) return bootPromise;
+  let accessDenied = false;
+  if ($('app').hidden) {
+    $('deny').style.display = 'none';
+    $('login').style.display = 'none';
+    $('loader').style.display = 'flex';
+  }
+  setHomeDevicesState('loading');
+  bootPromise = api('bootstrap').then(r => {
+    accessDenied = r.status === 401 || r.status === 403;
+    if (r.status !== 200 || !r.data?.ok) throw new Error(r.data?.detail || 'Не удалось загрузить данные');
+    renderBoot(r.data);
+    renderDeviceList();
+    renderSystemStatus(r.data.system_status || {});
+    renderScenarioDevices();
+    setHomeDevicesState('ready');
+    $('logoutAllBtn').style.display = state.pwa ? 'inline-block' : 'none';
+    const shortcut = location.hash.replace(/^#/, '');
+    if (['tools', 'music', 'hermes'].includes(shortcut)) showView(shortcut);
+  }).catch(error => {
+    setHomeDevicesState('error');
+    if (!$('app').hidden) {
+      $('headStatus').textContent = accessDenied ? 'Нет доступа' : 'Нет связи с сервером';
+      $('headDot').className = 'dot bad';
+      toast(error.message || 'Не удалось обновить данные');
+    } else if (accessDenied) {
+      showDeny(error.message);
+    } else {
+      showDeny('Проверьте соединение и повторите попытку.', 'Не удалось загрузить главную');
+    }
+  }).finally(() => { bootPromise = null; });
+  return bootPromise;
+}
+$('homeDevicesRetry').onclick = loadBoot;
+function showDeny(text, title = 'Нет доступа') {
+  $('denyTitle').textContent = title;
+  $('loader').style.display = 'none';
+  $('login').style.display = 'none';
+  $('deny').style.display = 'block';
+  $('denyText').textContent = text || 'Не удалось подключиться.';
+}
 function showView(name){document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id==='view-'+name));document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.view===name));scrollTo({top:0,behavior:'smooth'});if(name==='site'&&!state.site)loadSite();if(name==='tools'){loadUpdateStatus();loadNotifications()}document.dispatchEvent(new CustomEvent('xass:view',{detail:{name}}))}
 document.querySelectorAll('[data-view]').forEach(button=>button.onclick=()=>{const leavingSite=document.getElementById('view-site').classList.contains('on')&&button.dataset.view!=='site'&&state.profileDirty;if(leavingSite)return ask('Есть несохранённые изменения профиля. Перейти без сохранения?',ok=>ok&&showView(button.dataset.view));showView(button.dataset.view)});$('retryBtn').onclick=()=>location.reload();$('refreshBtn').onclick=loadBoot;
 function showIosPairLink(data={}){state.iosPairLink=data.link||'';if(data.public_url){$('pwaPublicUrl').value=data.public_url;if(state.boot?.settings)state.boot.settings.service_base_url=data.public_url}$('iosPairLink').value=state.iosPairLink;$('pwaUrl').value=state.iosPairLink||'Создайте одноразовую ссылку для iPhone';$('iosPairExpiry').textContent=state.iosPairLink?'Ссылка действует '+(data.ttl_minutes||10)+' минут и сработает один раз.':'';$('iosPairPanel').classList.toggle('show',!!state.iosPairLink)}
