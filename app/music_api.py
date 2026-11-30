@@ -907,7 +907,8 @@ def build_router(settings, require_owner, public_origin):
             raise HTTPException(401, "Ссылка на аудио истекла")
         binding = _bound_agent_key(request, auth)
         credential = await session.scalar(select(AgentCredential).where(
-            AgentCredential.api_key_hash == binding, AgentCredential.is_active.is_(True)))
+            AgentCredential.api_key_hash == binding, AgentCredential.is_active.is_(True),
+            AgentCredential.status_only.is_(False)))
         if credential is None:
             raise HTTPException(403, "Агент отвязан")
         track = await find_track(session, track_id)
@@ -926,7 +927,8 @@ def build_router(settings, require_owner, public_origin):
             raise HTTPException(401, "Ссылка на обложку истекла")
         binding = _bound_agent_key(request, auth)
         credential = await session.scalar(select(AgentCredential).where(
-            AgentCredential.api_key_hash == binding, AgentCredential.is_active.is_(True)))
+            AgentCredential.api_key_hash == binding, AgentCredential.is_active.is_(True),
+            AgentCredential.status_only.is_(False)))
         if credential is None:
             raise HTTPException(403, "Агент отвязан")
         track = await find_track(session, track_id)

@@ -131,6 +131,7 @@ class AgentAuthResult:
     mode: str  # "global" | "issued"
     source_name: str | None = None
     credential_id: int | None = None
+    status_only: bool = False
 
 
 class PairingError(ValueError):
@@ -223,7 +224,10 @@ async def claim_pair_code_and_issue_key(
     source_name: str | None,
     source_type: SourceType,
     e2e_public_jwk: object = None,
+    status_only: bool = False,
 ) -> PairClaimResult:
+    if status_only and source_type != SourceType.CUSTOM:
+        raise PairingError("Status-only credentials require a CUSTOM source")
     normalized_code = _normalize_pair_code(pair_code)
     if not normalized_code:
         raise PairingError("Pair code is empty")
@@ -271,6 +275,7 @@ async def claim_pair_code_and_issue_key(
         credential = AgentCredential(
             source_name=unique_source_name,
             source_type=source_type.value,
+            status_only=status_only,
             api_key_hash=_hash_secret(api_key),
             key_hint=_key_hint(api_key),
             is_active=True,
@@ -279,6 +284,15 @@ async def claim_pair_code_and_issue_key(
             e2e_public_jwk=dump_e2e_public_jwk(e2e_public_jwk),
         )
         session.add(credential)
+        if status_only:
+            # Make the new credential visible for revocation before its first heartbeat.
+            session.add(HeartbeatSource(
+                source_name=unique_source_name,
+                source_type=source_type.value,
+                is_online=False,
+                last_seen_at=now,
+                last_payload={"agent_distribution": "status-only"},
+            ))
         try:
             await session.commit()
         except IntegrityError:
@@ -301,6 +315,7 @@ async def authenticate_agent_api_key(
     api_key: str | None,
     global_agent_api_key: str,
     global_key_enabled: bool = False,
+    allow_status_only: bool = False,
 ) -> AgentAuthResult | None:
     key = (api_key or "").strip()
     if not key:
@@ -316,9 +331,11 @@ async def authenticate_agent_api_key(
             AgentCredential.is_active.is_(True),
         )
     )
-    if credential is None:
+    if credential is None or (credential.status_only and not allow_status_only):
         return None
 
     credential.last_used_at = _now_utc()
     await session.commit()
-    return AgentAuthResult(mode="issued", source_name=credential.source_name, credential_id=credential.id)
+    return AgentAuthResult(
+        mode="issued", source_name=credential.source_name, credential_id=credential.id, status_only=credential.status_only,
+    )

@@ -39,6 +39,7 @@ from app.schemas import (
     ExternalNowPlayingPayload,
     HeartbeatPayload,
     HeartbeatResponse,
+    status_only_heartbeat,
 )
 from app.scheduler import offline_check_loop
 from app.enums import SaveMode
@@ -766,6 +767,12 @@ async def mini_ping() -> dict[str, Any]:
     return {"ok": True, "python": sys.version, "status": "backend running", "app_version": APP_VERSION}
 
 
+@app.head("/agent/pair/claim", status_code=204)
+async def status_agent_pair_support() -> Response:
+    """Status clients check support before disclosing or consuming the owner's code."""
+    return Response(status_code=204, headers={"X-XASS-Status-Only": "1", "Cache-Control": "no-store"})
+
+
 @app.post("/agent/pair/claim", response_model=AgentPairClaimResponse)
 async def agent_pair_claim(
     payload: AgentPairClaimPayload,
@@ -775,6 +782,7 @@ async def agent_pair_claim(
         result = await claim_pair_code_and_issue_key(
             session,
             pair_code=payload.pair_code,
+            status_only=payload.status_only,
             source_name=payload.source_name,
             source_type=payload.source_type,
             e2e_public_jwk=payload.e2e_public_jwk,
@@ -784,11 +792,12 @@ async def agent_pair_claim(
 
     return AgentPairClaimResponse(
         ok=True,
+        status_only=payload.status_only,
         source_name=result.source_name,
         source_type=result.source_type,
         agent_api_key=result.agent_api_key,
         issued_at=result.issued_at,
-        owner_e2e_public_jwk=result.owner_e2e_public_jwk,
+        owner_e2e_public_jwk=None if payload.status_only else result.owner_e2e_public_jwk,
     )
 
 
@@ -843,6 +852,7 @@ async def agent_heartbeat(
     auth = await authenticate_agent_api_key(
         session,
         api_key=x_api_key,
+        allow_status_only=payload.agent_distribution == "status-only",
         global_agent_api_key=settings.agent_api_key, global_key_enabled=bool(getattr(settings, "agent_api_key_enabled", False)),
     )
     if auth is None:
@@ -852,6 +862,27 @@ async def agent_heartbeat(
     if auth.source_name and payload.source_name != auth.source_name:
         payload = payload.model_copy(update={"source_name": auth.source_name})
     await ensure_agent_attached(session, payload.source_name, lock=False)
+
+    if auth.mode == "global":
+        scoped_device = await session.scalar(select(AgentCredential.id).where(
+            AgentCredential.source_name == payload.source_name,
+            AgentCredential.status_only.is_(True), AgentCredential.is_active.is_(True),
+        ))
+        if scoped_device is not None:
+            raise HTTPException(status_code=403, detail="Use the device's paired key")
+
+    if payload.agent_distribution == "status-only":
+        if not auth.status_only:
+            raise HTTPException(status_code=403, detail="A paired custom device is required")
+        try:
+            status_payload = status_only_heartbeat(payload)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Invalid status telemetry") from None
+        source, recovered, is_new = await process_heartbeat(session, status_payload)
+        return HeartbeatResponse(
+            source_name=source.source_name, recovered=recovered, new_source=is_new,
+            server_time=datetime.now(timezone.utc), server_version=APP_VERSION,
+        )
 
     if auth.credential_id and payload.e2e_public_jwk:
         credential = await session.get(AgentCredential, auth.credential_id)

@@ -1,7 +1,7 @@
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.enums import SourceType
 
@@ -32,6 +32,29 @@ class HeartbeatPayload(BaseModel):
     e2e_public_jwk: dict[str, Any] | None = None
 
 
+class StatusAgentMetrics(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
+
+    battery_percent: float | None = Field(default=None, ge=0, le=100)
+    battery_temperature_c: float | None = None
+    thermal_state: Literal["nominal", "fair", "serious", "critical"] | None = None
+
+
+def status_only_heartbeat(payload: HeartbeatPayload) -> HeartbeatPayload:
+    """Copy only the telemetry fields supported by the foreground status clients."""
+    if payload.source_type != SourceType.CUSTOM or payload.tags not in (["android"], ["macos"]):
+        raise ValueError("Invalid status agent platform")
+    metrics = StatusAgentMetrics.model_validate(payload.metrics).model_dump(exclude_none=True)
+    if ("thermal_state" in metrics and payload.tags == ["android"]) or (
+        "battery_temperature_c" in metrics and payload.tags == ["macos"]
+    ):
+        raise ValueError("Unsupported metric for this platform")
+    return HeartbeatPayload(
+        source_name=payload.source_name, source_type=SourceType.CUSTOM,
+        agent_distribution="status-only", tags=payload.tags, metrics=metrics,
+    )
+
+
 class HeartbeatResponse(BaseModel):
     ok: bool = True
     source_name: str
@@ -47,6 +70,7 @@ class HeartbeatResponse(BaseModel):
 
 
 class AgentPairClaimPayload(BaseModel):
+    status_only: bool = False
     pair_code: str = Field(min_length=4, max_length=64)
     source_name: str | None = Field(default=None, min_length=1, max_length=128)
     source_type: SourceType = SourceType.PC_AGENT
@@ -54,6 +78,7 @@ class AgentPairClaimPayload(BaseModel):
 
 
 class AgentPairClaimResponse(BaseModel):
+    status_only: bool = False
     ok: bool = True
     source_name: str
     source_type: SourceType

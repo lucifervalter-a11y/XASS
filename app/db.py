@@ -104,6 +104,8 @@ def _apply_runtime_migrations(connection) -> None:
             connection.execute(text("ALTER TABLE agent_pair_codes ADD COLUMN owner_e2e_public_jwk TEXT"))
     if "agent_credentials" in tables:
         cred_columns = {item["name"] for item in inspector.get_columns("agent_credentials")}
+        if "status_only" not in cred_columns:
+            connection.execute(text("ALTER TABLE agent_credentials ADD COLUMN status_only BOOLEAN NOT NULL DEFAULT FALSE"))
         if "e2e_public_jwk" not in cred_columns:
             connection.execute(text("ALTER TABLE agent_credentials ADD COLUMN e2e_public_jwk TEXT"))
         _ensure_unique_column(connection, inspector, "agent_credentials", "api_key_hash", "uq_agent_credentials_api_key_hash")
