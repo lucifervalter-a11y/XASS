@@ -134,6 +134,20 @@ class RenderWorkTests(unittest.TestCase):
             resize(SimpleNamespace(width=400))
             self.assertEqual(configure.call_count, 2)
 
+    def test_diagnostic_value_can_grow_taller_without_pushing_column_wider(self):
+        app = desktop_app.XassDesktop.__new__(desktop_app.XassDesktop)
+        parent = tk.Frame(self.root, width=480, height=800)
+        parent.place(width=480, height=800)
+        value = tk.StringVar(self.root, "OK")
+        app._connection_row(parent, "Путь установки", value)
+        row = parent.winfo_children()[0]
+        self.root.update_idletasks()
+        width, height = row.winfo_reqwidth(), row.winfo_reqheight()
+        value.set("long-folder/" * 24)
+        self.root.update_idletasks()
+        self.assertEqual(row.winfo_reqwidth(), width)
+        self.assertGreater(row.winfo_reqheight(), height)
+
     def test_files_shell_is_ready_while_slow_directory_listing_runs_off_tk(self):
         app = desktop_app.XassDesktop.__new__(desktop_app.XassDesktop)
         app.root = self.root

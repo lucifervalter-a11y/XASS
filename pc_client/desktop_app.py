@@ -1272,13 +1272,25 @@ class XassDesktop:
         row.pack(fill="x", pady=7)
         row.columnconfigure(0, weight=1, uniform="value")
         row.columnconfigure(1, weight=1, uniform="value")
-        key_label = tk.Label(row, text=label, bg=parent_bg, fg=MUTED, font=("Segoe UI", 10), anchor="w", justify="left")
-        key_label.grid(row=0, column=0, sticky="nw", padx=(0, 12))
+        # A long path must not dictate the requested width of its grid.
+        # Otherwise two equal columns can oscillate as the text rewraps.
+        key_label = tk.Label(row, text=label, bg=parent_bg, fg=MUTED, font=("Segoe UI", 10),
+                             anchor="nw", justify="left", width=1, wraplength=140)
+        key_label.grid(row=0, column=0, sticky="new", padx=(0, 12))
         options: dict[str, Any] = {"textvariable": value} if isinstance(value, tk.StringVar) else {"text": value}
-        value_label = tk.Label(row, bg=parent_bg, fg=color, font=("Segoe UI Semibold", 10), justify="right", anchor="e", **options)
-        value_label.grid(row=0, column=1, sticky="ne")
+        value_label = tk.Label(row, bg=parent_bg, fg=color, font=("Segoe UI Semibold", 10),
+                               justify="right", anchor="ne", width=1, wraplength=140, **options)
+        value_label.grid(row=0, column=1, sticky="new")
         key_label._row_value = value_label._row_value = True
-        row.bind("<Configure>", lambda event: (key_label.configure(wraplength=max(70, event.width // 2 - 16)), value_label.configure(wraplength=max(70, event.width // 2 - 4))))
+        def rewrap(event):
+            half = event.width // 2
+            if half == getattr(row, "_wrapped_half", None):
+                return
+            row._wrapped_half = half
+            key_label.configure(wraplength=max(1, half - 16))
+            value_label.configure(wraplength=max(1, half - 4))
+
+        row.bind("<Configure>", rewrap)
 
     def _refresh_local_metrics(self) -> None:
         if self._closing:
