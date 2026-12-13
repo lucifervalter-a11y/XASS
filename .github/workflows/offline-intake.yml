@@ -8,6 +8,7 @@ on:
       - 'app/services/server_migration.py'
       - 'app/services/legacy_recovery.py'
       - 'app/services/recovery_envelope.py'
+      - 'app/services/audio_inspection.py'
       - 'app/db.py'
       - 'app/*models.py'
       - 'deploy/synology/**'

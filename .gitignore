@@ -12,6 +12,7 @@ restored/
 *.xass-server
 *.dpapi
 *.recovery-key
+*.xass-encrypted
 *.tar.zst
 /deploy/synology/inbox/
 /deploy/synology/restore/

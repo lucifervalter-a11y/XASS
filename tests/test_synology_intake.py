@@ -6,12 +6,13 @@ from pathlib import Path
 import tarfile
 import tempfile
 import unittest
+import wave
 
 from deploy.synology import intake
 from cryptography.exceptions import InvalidTag
 from app.services import legacy_recovery
 from app.services.recovery_envelope import SIDECAR, protect, unlock
-from app.services.server_backup import encrypted_writer
+from app.services.server_backup import encrypted_writer, encrypt_file
 
 
 def fixture(target, password):
@@ -87,6 +88,23 @@ class SynologyIntakeTests(unittest.TestCase):
             self.assertTrue((out / "staged/data/.migration-pending").is_file())
             self.assertTrue((out / "staged/.migration-pending").is_file())
             self.assertEqual(checksum, intake.digest(source))
+            example = folder / "test.wav"
+            with wave.open(str(example), "wb") as track:
+                track.setparams((1, 2, 8000, 0, "NONE", ""))
+                track.writeframes(b"\0" * 16000)
+            encrypted = inbox / "test.wav.xass-encrypted"
+            encrypt_file(example, encrypted, password=password)
+            song_hash = intake.digest(encrypted)
+            with self.assertRaises(ValueError):
+                intake.import_song(out / "staged", encrypted, "00" * 32, password)
+            self.assertEqual(intake.import_song(out / "staged", encrypted, song_hash, password), 1)
+            self.assertEqual(intake.import_song(out / "staged", encrypted, song_hash, password), 0)
+            with legacy_recovery.database(out / "staged/data/serverredus.db") as db:
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM message_logs").fetchone()[0], 1)
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM music_tracks").fetchone()[0], 1)
+            songs = list((out / "staged/data/music-library").glob("*.wav"))
+            self.assertEqual(len(songs), 1)
+            self.assertEqual(intake.digest(songs[0]), intake.digest(example))
             with self.assertRaises(ValueError):
                 intake.stage(source, out, password)
 

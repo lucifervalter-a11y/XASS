@@ -8,6 +8,7 @@
 !app/services/
 !app/services/__init__.py
 !app/services/agent_updates.py
+!app/services/audio_inspection.py
 !app/services/server_migration.py
 !app/services/server_backup.py
 !app/services/legacy_recovery.py

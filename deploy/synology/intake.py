@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import shutil
 import stat
 import sys
@@ -17,7 +18,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from app.services.legacy_recovery import check, digest, verify_restored
 from app.services.recovery_envelope import SIDECAR, unlock
-from app.services.server_backup import MAX_BYTES, restore_snapshot
+from app.services.server_backup import MAX_BYTES, decrypt_file, restore_snapshot
 from app.services.server_migration import _no_symlinks
 
 FILENAME = "XASS-data.xass-server"
@@ -82,7 +83,45 @@ def upgrade(root: Path, report: dict):
         engine.dispose()
 
 
-def stage(archive: Path, base: Path, password: str):
+def import_song(root: Path, source: Path, checksum: str, password: str):
+    """Only import one explicitly selected, encrypted XASS replica into a locked staging library."""
+    from sqlalchemy import create_engine, select
+    from sqlalchemy.engine import URL
+    from app.music_models import MusicTrack
+    from app.services.audio_inspection import inspect_audio
+
+    check((root / ".migration-pending").is_file())
+    _no_symlinks(source)
+    check(re.fullmatch("[0-9a-f]{64}", checksum) and source.is_file() and source.stat().st_nlink == 1)
+    check(source.stat().st_size <= 256 * 1024**2 + 9000 and digest(source) == checksum)
+    ext = Path(source.stem).suffix.lower()
+    check(ext in {".mp3", ".wav", ".m4a", ".flac", ".ogg"})
+    library = root / "data/music-library"
+    _no_symlinks(library)
+    library.mkdir(mode=0o700, exist_ok=True)
+    engine = create_engine(URL.create("sqlite", database=str(root / "data/serverredus.db")), hide_parameters=True)
+    try:
+        with tempfile.TemporaryDirectory(dir=library) as work:
+            path = Path(work) / ("audio" + ext)
+            decrypt_file(source, path, password=password)
+            label = "Восстановлено с ПК" + ext
+            metadata = inspect_audio(path, label)
+            with engine.begin() as conn:
+                conn.exec_driver_sql("PRAGMA trusted_schema=OFF")
+                if conn.scalar(select(MusicTrack.id).where(MusicTrack.sha256 == metadata["sha256"])) is not None:
+                    return 0
+                name = secrets.token_hex(16) + ext
+                check(not (library / name).exists())
+                path.rename(library / name)
+                conn.execute(MusicTrack.__table__.insert().values(filename=label, storage_name=name, **metadata))
+                check(digest(library / name) == metadata["sha256"])
+                check(conn.exec_driver_sql("PRAGMA foreign_key_check").first() is None)
+            return 1
+    finally:
+        engine.dispose()
+
+
+def stage(archive: Path, base: Path, password: str, *, song: Path | None = None, song_sha256: str = ""):
     check_target(base, archive)
     with tempfile.TemporaryDirectory(prefix=".intake-", dir=base) as tmp:
         target = Path(tmp) / "staging"
@@ -94,6 +133,8 @@ def stage(archive: Path, base: Path, password: str):
         with (target / "data/.migration-pending").open("xb") as fence:
             fence.write(b"Offline recovery only. Do not start before explicit cutover.\n")
         summary = {key: int(report[key]) for key in ("messages", "revisions", "assets", "unavailable", "pc_links")}
+        if song is not None:
+            summary["music"] = import_song(target, song, song_sha256, password)
         check(not (base / "staged").exists() and not (base / "staged").is_symlink())
         target.rename(base / "staged")
         return summary
@@ -106,6 +147,8 @@ def main():
     parser.add_argument("--inbox", type=Path, default=Path("/inbox"))
     parser.add_argument("--output", type=Path, default=Path("/restore"))
     parser.add_argument("--sha256", default=os.environ.get("XASS_EXPECTED_SHA256", ""))
+    parser.add_argument("--song", type=Path, help="Optional encrypted replica using the archive key")
+    parser.add_argument("--song-sha256", default="")
     args = parser.parse_args()
     try:
         archive = verify_delivery(args.inbox.absolute(), args.sha256)
@@ -117,7 +160,8 @@ def main():
             _no_symlinks(wrapped)
             if wrapped.exists():
                 secret = unlock(wrapped, args.sha256.lower(), secret)
-            print(json.dumps({"offline": True, **stage(archive, args.output.absolute(), secret)}))
+            summary = stage(archive, args.output.absolute(), secret, song=args.song, song_sha256=args.song_sha256)
+            print(json.dumps({"offline": True, **summary}))
     except Exception as exc:
         # Even database errors and filenames can include private material.
         print("Offline intake failed:", type(exc).__name__, file=sys.stderr)

@@ -91,7 +91,7 @@ def verify(args):
     private_directory(scratch)
     try:
         with tempfile.TemporaryDirectory(dir=scratch) as work:
-            report = stage(archive, Path(work), read_key(args.keys))
+            report = stage(archive, Path(work), read_key(args.keys), song=args.song, song_sha256=args.song_sha256)
             print(json.dumps({"verified": True, **report}), flush=True)
     finally:
         scratch.rmdir()
@@ -146,6 +146,9 @@ def main():
             command.add_argument("--pc", type=Path, help="Additional authorized XASS PC archive")
         if name == "portable":
             command.add_argument("--portable", type=Path, required=True)
+        if name == "verify":
+            command.add_argument("--song", type=Path)
+            command.add_argument("--song-sha256", default="")
     args = parser.parse_args()
     try:
         {"build": build, "verify": verify, "portable": portable, "wrap": wrap}[args.action](args)
