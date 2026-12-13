@@ -17,7 +17,7 @@ concurrency:
 jobs:
   checks:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -43,7 +43,17 @@ jobs:
         env:
           PYTHONUTF8: '1'
           XASS_TEST_PHP: /usr/bin/php
-        run: xvfb-run -a python -m unittest discover -s tests -p 'test_*.py' -v
+          PYTHONPATH: .
+        run: |
+          xvfb-run -a python -u -X utf8 -B scripts/run_tests_isolated.py --tests-dir tests --repo-root . --module-timeout 240 --suite-timeout 1500 --report artifacts/regressions.json
+          python -X utf8 -B -m unittest discover -s status_agents/tests -v
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: isolated-regressions-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/regressions.json
+          if-no-files-found: warn
+          retention-days: 7
       - name: Browser runtime and security contracts
         run: node --test tests/*.cjs tests/*.js
       - name: PHP syntax

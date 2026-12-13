@@ -2,6 +2,12 @@ name: Read-only server route diagnostics
 
 on:
   workflow_dispatch:
+    inputs:
+      check:
+        description: Read-only service health or existing main-only route diagnostics
+        type: choice
+        options: [continuity, routes]
+        default: continuity
 
 permissions:
   contents: read
@@ -11,8 +17,77 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  continuity:
+    if: >-
+      github.repository == 'lucifervalter-a11y/XASS' && inputs.check == 'continuity' &&
+      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/xass-continuity-20261213')
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check public reachability from the runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          for endpoint in health api/mini/ping; do
+            curl --silent --output /dev/null --connect-timeout 8 --max-time 15 \
+              --write-out "$endpoint http=%{response_code} time=%{time_total}\n" \
+              "https://redvps.site/$endpoint" || echo 'public_check_unavailable'
+          done
+      - name: Check service state without importing the app or printing config or journals
+        shell: bash
+        env:
+          SSH_HOST: 51.250.80.137
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_PORT: ${{ secrets.SSH_PORT || 22 }}
+        run: |
+          set -euo pipefail
+          timeout --kill-after=5s 110s bash deploy/github_ssh.sh exec <<'REMOTE'
+          set -euo pipefail
+          cd /home/red/serverredus
+          revision="$(git rev-parse --verify HEAD)"
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+          echo "deployed_revision=$revision"
+          for unit in serverredus-backend serverredus-discord-bot nginx; do
+            echo "service=$unit"
+            timeout 8s systemctl show "$unit.service" --no-pager \
+              -p LoadState -p ActiveState -p SubState -p NRestarts -p Result -p Restart \
+              | grep -E '^(LoadState|ActiveState|SubState|NRestarts|Result|Restart)=[a-z0-9-]+$' || true
+          done
+          for endpoint in health api/mini/ping; do
+            curl --noproxy '*' --silent --output /dev/null --connect-timeout 3 --max-time 5 \
+              --write-out "local_$endpoint http=%{response_code} time=%{time_total}\n" \
+              "http://127.0.0.1:8000/$endpoint" || echo 'local_check_unavailable'
+          done
+          timeout 8s .venv/bin/python -I -B - <<'PY'
+          import importlib.util, json, os, shutil, stat
+          from pathlib import Path
+          from dotenv import dotenv_values
+          path = Path('.env')
+          if path.is_file() and not path.is_symlink() and path.stat().st_size <= 262144:
+              import logging
+              logging.disable(logging.CRITICAL)
+              cfg = dotenv_values(path, interpolate=False)
+              def configured(name):
+                  val = str(cfg.get(name) or '').strip()
+                  return bool(val and not val.lower().startswith(('change-me', 'replace-', '${')))
+              print('file_flags=' + json.dumps({k: configured(k) for k in (
+                  'BOT_TOKEN', 'TELEGRAM_WEBHOOK_PATH', 'TELEGRAM_SECRET_TOKEN',
+                  'DISCORD_BOT_TOKEN', 'DISCORD_TOKEN', 'DISCORD_PUBLIC_KEY',
+                  'DISCORD_ALLOWED_USER_IDS', 'DISCORD_GUILD_ID')}))
+              print('polling=' + str(str(cfg.get('USE_POLLING')).lower() in ('true','1','yes','on')))
+              print('private_env=' + str(not (stat.S_IMODE(path.stat().st_mode) & 0o077)))
+          print('runtime=' + json.dumps({name: importlib.util.find_spec(name) is not None
+                 for name in ('discord', 'davey', 'nacl')} | {'ffmpeg': bool(shutil.which('ffmpeg'))}))
+          print('separate_discord_env=' + str(Path('.venv-discord/bin/python').is_file()))
+          PY
+          REMOTE
+
   inspect:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && inputs.check == 'routes'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
