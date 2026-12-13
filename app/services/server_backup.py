@@ -13,7 +13,7 @@ import tarfile
 import tempfile
 import time
 from pathlib import Path, PurePosixPath
-from contextlib import closing
+from contextlib import closing, contextmanager
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes, serialization
@@ -63,6 +63,13 @@ def _oaep():
 def encrypt_file(source: Path, destination: Path, *, password: str = "", public_key: bytes = b"") -> None:
     if source.stat().st_size > MAX_BYTES:
         raise ValueError("Архив превышает лимит 32 ГБ")
+    with source.open("rb") as src, encrypted_writer(destination, password=password, public_key=public_key) as dst:
+        shutil.copyfileobj(src, dst, CHUNK)
+
+
+@contextmanager
+def encrypted_writer(destination: Path, *, password: str = "", public_key: bytes = b""):
+    """Stream a backup directly into the standard authenticated XASS envelope."""
     nonce = os.urandom(12)
     header = {"version": 1, "nonce": _b64(nonce)}
     if public_key:
@@ -81,15 +88,25 @@ def encrypt_file(source: Path, destination: Path, *, password: str = "", public_
     cipher.authenticate_additional_data(aad)
     created = False
     try:
-        with source.open("rb") as src, destination.open("xb") as dst:
+        with destination.open("xb") as dst:
             created = True
             os.chmod(destination, 0o600)
             dst.write(aad)
-            while block := src.read(CHUNK):
-                dst.write(cipher.update(block))
+
+            class Writer:
+                written = 0
+
+                def write(self, block: bytes) -> int:
+                    if self.written + len(block) > MAX_BYTES:
+                        raise ValueError("Архив превышает лимит 32 ГБ")
+                    self.written += len(block)
+                    dst.write(cipher.update(block))
+                    return len(block)
+
+            yield Writer()
             dst.write(cipher.finalize())
             dst.write(cipher.tag)
-    except Exception:
+    except BaseException:
         if created:
             destination.unlink(missing_ok=True)
         raise

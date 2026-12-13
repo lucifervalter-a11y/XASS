@@ -394,25 +394,31 @@ def _portable_media_path(value: str, mapping: dict[str, str]) -> str:
 
 def _prepare_sqlite(path: Path, mapping: dict[str, str]) -> None:
     with closing(sqlite3.connect(path)) as database, database:
+        database.execute("PRAGMA trusted_schema=OFF")
         if database.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
             raise MigrationError("Restored SQLite database failed integrity check")
-        tables = {row[0] for row in database.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        if "media_assets" in tables:
-            rows = database.execute("SELECT id, local_path FROM media_assets WHERE local_path IS NOT NULL").fetchall()
-            for asset_id, path_value in rows:
-                replacement = _portable_media_path(path_value, mapping)
-                if replacement != path_value:
-                    database.execute("UPDATE media_assets SET local_path=? WHERE id=?", (replacement, asset_id))
-        # Old queued commands must not unexpectedly run when devices reconnect.
-        if "agent_commands" in tables:
-            columns = {row[1] for row in database.execute("PRAGMA table_info(agent_commands)")}
-            completed_at = ", completed_at=CURRENT_TIMESTAMP" if "completed_at" in columns else ""
-            database.execute(f"UPDATE agent_commands SET status='failed', result=?{completed_at} WHERE status IN ('pending', 'delivered', 'awaiting_media')", (json.dumps(CANCELLED_COMMAND_RESULT),))
-        if "heartbeat_sources" in tables:
-            database.execute("UPDATE heartbeat_sources SET is_online=0")
-        for table, statement in RESTORE_EPHEMERAL_UPDATES.items():
-            if table in tables:
-                database.execute(statement)
+        _prepare_sqlite_connection(database, mapping)
+
+
+def _prepare_sqlite_connection(database: sqlite3.Connection, mapping: dict[str, str]) -> None:
+    """Same restore fence for normal restores and an isolated in-memory conversion."""
+    tables = {row[0] for row in database.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if "media_assets" in tables:
+        rows = database.execute("SELECT id, local_path FROM media_assets WHERE local_path IS NOT NULL").fetchall()
+        for asset_id, path_value in rows:
+            replacement = _portable_media_path(path_value, mapping)
+            if replacement != path_value:
+                database.execute("UPDATE media_assets SET local_path=? WHERE id=?", (replacement, asset_id))
+    # Never replay pending commands or a one-time authorization from a snapshot.
+    if "agent_commands" in tables:
+        columns = {row[1] for row in database.execute("PRAGMA table_info(agent_commands)")}
+        completed_at = ", completed_at=CURRENT_TIMESTAMP" if "completed_at" in columns else ""
+        database.execute(f"UPDATE agent_commands SET status='failed', result=?{completed_at} WHERE status IN ('pending', 'delivered', 'awaiting_media')", (json.dumps(CANCELLED_COMMAND_RESULT),))
+    if "heartbeat_sources" in tables:
+        database.execute("UPDATE heartbeat_sources SET is_online=0")
+    for table, statement in RESTORE_EPHEMERAL_UPDATES.items():
+        if table in tables:
+            database.execute(statement)
 
 
 def _restore_postgres(path: Path, url: str, mapping: dict[str, str]) -> None:

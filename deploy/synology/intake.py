@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""Offline, single-use intake. Never imports app.main, activates a bot or starts HTTP."""
+from __future__ import annotations
+
+import argparse
+import getpass
+import hmac
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import sys
+import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from app.services.legacy_recovery import check, digest, verify_restored
+from app.services.server_backup import MAX_BYTES, restore_snapshot
+from app.services.server_migration import _no_symlinks
+
+FILENAME = "XASS-data.xass-server"
+
+
+def verify_delivery(inbox: Path, expected: str) -> Path:
+    check(re.fullmatch(r"[a-fA-F0-9]{64}", expected), "Expected a SHA-256 from the source PC")
+    _no_symlinks(inbox)
+    archive = inbox / FILENAME
+    _no_symlinks(archive)
+    info = archive.stat()
+    check(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and 0 < info.st_size <= MAX_BYTES + 9000)
+    check(hmac.compare_digest(digest(archive), expected.lower()), "SHA-256 mismatch; abort")
+    return archive
+
+
+def check_target(base: Path, archive: Path):
+    _no_symlinks(base)
+    check(base.is_dir() and not any(base.iterdir()), "Only a new, empty private output directory is accepted")
+    check(not base.is_relative_to(archive.parent) and not archive.is_relative_to(base))
+    if os.name == "posix":
+        info = base.stat()
+        check(info.st_uid == os.geteuid() and stat.S_IMODE(info.st_mode) & 0o077 == 0,
+              "Output must be private and owned by the restore user")
+        check(os.geteuid() != 0, "Do not run restore as root")
+    check(shutil.disk_usage(base).free >= 3 * archive.stat().st_size + 1024**3, "Insufficient space")
+
+
+def upgrade(root: Path, report: dict):
+    # Load only the code shipped in this image. Do not initialize the bot,
+    # read restored settings into this process or run service startup handlers.
+    from sqlalchemy import create_engine, event
+    from sqlalchemy.engine import URL
+    from app.db import Base, _apply_runtime_migrations, register_models
+
+    check((root / ".migration-pending").is_file())
+    register_models()
+    path = root / "data/serverredus.db"
+    _no_symlinks(path)
+    engine = create_engine(URL.create("sqlite", database=str(path)), hide_parameters=True)
+
+    @event.listens_for(engine, "connect")
+    def protect(connection, _):
+        connection.execute("PRAGMA trusted_schema=OFF")
+        connection.execute("PRAGMA temp_store=MEMORY")
+        connection.execute("PRAGMA foreign_keys=ON")
+
+    try:
+        for _ in range(2):
+            with engine.begin() as conn:
+                Base.metadata.create_all(conn)
+                _apply_runtime_migrations(conn)
+                for table in Base.metadata.sorted_tables:
+                    columns = {r[1] for r in conn.exec_driver_sql("PRAGMA table_info(" + table.name + ")")}
+                    check(set(table.columns.keys()) <= columns, "Missing current schema columns")
+                for key, table in (("messages", "message_logs"), ("revisions", "message_revisions"), ("assets", "media_assets")):
+                    check(conn.exec_driver_sql("SELECT COUNT(*) FROM " + table).scalar() == report[key])
+                check(conn.exec_driver_sql("PRAGMA integrity_check").all() == [("ok",)])
+                check(conn.exec_driver_sql("PRAGMA foreign_key_check").first() is None)
+                check(conn.exec_driver_sql("SELECT COUNT(*) FROM music_tracks").scalar() == 0)
+    finally:
+        engine.dispose()
+
+
+def stage(archive: Path, base: Path, password: str):
+    check_target(base, archive)
+    with tempfile.TemporaryDirectory(prefix=".intake-", dir=base) as tmp:
+        target = Path(tmp) / "staging"
+        manifest = restore_snapshot(archive, target, password=password)
+        check(manifest["revision"] == "data-only" and manifest["database"] == "sqlite")
+        report = verify_restored(target)
+        upgrade(target, report)
+        # Keep XASS's migration guard in place, including in the mounted data directory.
+        with (target / "data/.migration-pending").open("xb") as fence:
+            fence.write(b"Offline recovery only. Do not start before explicit cutover.\n")
+        summary = {key: int(report[key]) for key in ("messages", "revisions", "assets", "unavailable", "pc_links")}
+        check(not (base / "staged").exists() and not (base / "staged").is_symlink())
+        target.rename(base / "staged")
+        return summary
+
+
+def main():
+    os.umask(0o077)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=("verify", "stage"))
+    parser.add_argument("--inbox", type=Path, default=Path("/inbox"))
+    parser.add_argument("--output", type=Path, default=Path("/restore"))
+    parser.add_argument("--sha256", default=os.environ.get("XASS_EXPECTED_SHA256", ""))
+    args = parser.parse_args()
+    try:
+        archive = verify_delivery(args.inbox.absolute(), args.sha256)
+        print("Verified SHA-256 and length:", archive.stat().st_size, flush=True)
+        if args.command == "stage":
+            check(sys.stdin.isatty(), "Interactive console required")
+            secret = getpass.getpass("XASS recovery passphrase: ")
+            print(json.dumps({"offline": True, **stage(archive, args.output.absolute(), secret)}))
+    except Exception as exc:
+        # Even database errors and filenames can include private material.
+        print("Offline intake failed:", type(exc).__name__, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -26,6 +26,7 @@ jobs:
           cache: pip
           cache-dependency-path: |
             requirements.txt
+            deploy/recovery-requirements.txt
             pc_client/requirements.txt
       - uses: actions/setup-node@v4
         with:
@@ -38,7 +39,7 @@ jobs:
           ffmpeg -version
           ffprobe -version
       - name: Install pinned Python dependencies
-        run: python -m pip install -r requirements.txt -r pc_client/requirements.txt
+        run: python -m pip install -r deploy/recovery-requirements.txt -r pc_client/requirements.txt
       - name: Python backend, media proxy and native regressions
         env:
           PYTHONUTF8: '1'

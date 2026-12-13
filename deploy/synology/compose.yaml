@@ -1,0 +1,30 @@
+services:
+  intake:
+    image: xass-offline-intake:1
+    build:
+      context: ../..
+      dockerfile: deploy/synology/Dockerfile
+    command: ["verify"]
+    user: "${XASS_UID:?choose a dedicated non-root UID}:${XASS_GID:?choose its GID}"
+    network_mode: none
+    restart: "no"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    environment:
+      XASS_EXPECTED_SHA256: "${XASS_EXPECTED_SHA256:?provide trusted SHA-256 from the PC}"
+    volumes:
+      - type: bind
+        source: "${XASS_INBOX:?choose a private input folder}"
+        target: /inbox
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: "${XASS_RESTORE:?choose a new empty private destination}"
+        target: /restore
+        bind:
+          create_host_path: false

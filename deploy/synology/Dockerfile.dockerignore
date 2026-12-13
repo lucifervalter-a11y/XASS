@@ -1,0 +1,7 @@
+**
+!requirements.txt
+!app/
+!app/**/*.py
+!deploy/
+!deploy/synology/
+!deploy/synology/intake.py

@@ -24,7 +24,8 @@ async def get_session() -> AsyncIterator[AsyncSession]:
         yield session
 
 
-async def init_db() -> None:
+def register_models() -> None:
+    """Keep live startup and offline recovery on the same metadata registry."""
     import app.models  # noqa: F401
     import app.music_models  # noqa: F401
     import app.native_models  # noqa: F401
@@ -34,6 +35,9 @@ async def init_db() -> None:
     import app.music_curation_models  # noqa: F401
     import app.transcription_models  # noqa: F401
 
+
+async def init_db() -> None:
+    register_models()
     async with engine.begin() as connection:
         await connection.run_sync(Base.metadata.create_all)
         await connection.run_sync(_apply_runtime_migrations)

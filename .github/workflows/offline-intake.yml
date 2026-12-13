@@ -1,0 +1,45 @@
+name: Offline Synology recovery (synthetic data)
+
+on:
+  push:
+    branches: ['codex/**', main]
+    paths:
+      - 'app/services/server_backup.py'
+      - 'app/services/server_migration.py'
+      - 'app/services/legacy_recovery.py'
+      - 'deploy/synology/**'
+      - 'tests/test_synology_intake.py'
+      - '.github/workflows/offline-intake.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate compose and run the complete staged restore as non-root
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="$(mktemp -d)"
+          export XASS_UID="$(id -u)" XASS_GID="$(id -g)"
+          export XASS_INBOX="$base/inbox" XASS_RESTORE="$base/restore"
+          mkdir -m 700 "$XASS_INBOX" "$XASS_RESTORE"
+          export XASS_EXPECTED_SHA256="$(printf '0%.0s' {1..64})"
+          compose=(docker compose -f deploy/synology/compose.yaml)
+          "${compose[@]}" config -q
+          "${compose[@]}" build
+          "${compose[@]}" run --rm --no-deps -T --entrypoint python \
+            -e TMPDIR=/restore -v "$PWD/tests/test_synology_intake.py:/smoke.py:ro" \
+            intake -I -B -c "import sys,runpy; sys.path.insert(0, '/opt/xass'); runpy.run_path('/smoke.py',run_name='__main__')"
+          printf 'test-only-fake-ciphertext' > "$XASS_INBOX/XASS-data.xass-server"
+          if "${compose[@]}" run --rm --no-deps -T intake verify; then exit 1; fi
+          XASS_EXPECTED_SHA256="$(sha256sum "$XASS_INBOX/XASS-data.xass-server" | cut -d' ' -f1)"
+          "${compose[@]}" run --rm --no-deps -T intake verify
+          test -z "$(ls -A "$XASS_RESTORE")"

@@ -1,0 +1,3 @@
+-r ../requirements.txt
+zstandard==0.25.0
+pywin32==311; sys_platform == "win32"

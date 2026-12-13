@@ -10,6 +10,11 @@ migration-manifest.json
 migration-system/
 restored/
 *.xass-server
+*.dpapi
+*.tar.zst
+/deploy/synology/inbox/
+/deploy/synology/restore/
+/deploy/synology/.env
 run-agent.sh
 data/
 *.sqlite3
