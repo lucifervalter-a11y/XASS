@@ -16,6 +16,7 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from app.services.legacy_recovery import check, digest, verify_restored
+from app.services.recovery_envelope import SIDECAR, unlock
 from app.services.server_backup import MAX_BYTES, restore_snapshot
 from app.services.server_migration import _no_symlinks
 
@@ -112,6 +113,10 @@ def main():
         if args.command == "stage":
             check(sys.stdin.isatty(), "Interactive console required")
             secret = getpass.getpass("XASS recovery passphrase: ")
+            wrapped = archive.parent / SIDECAR
+            _no_symlinks(wrapped)
+            if wrapped.exists():
+                secret = unlock(wrapped, args.sha256.lower(), secret)
             print(json.dumps({"offline": True, **stage(archive, args.output.absolute(), secret)}))
     except Exception as exc:
         # Even database errors and filenames can include private material.

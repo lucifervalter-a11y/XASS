@@ -13,6 +13,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.services.legacy_recovery import check, convert, digest
+from app.services.recovery_envelope import SIDECAR, protect
 from app.services.server_backup import decrypt_file, encrypt_file
 from app.services.server_migration import _no_symlinks
 from deploy.synology.intake import stage
@@ -96,6 +97,22 @@ def verify(args):
         scratch.rmdir()
 
 
+def wrap(args):
+    """Make an encrypted recovery key without re-uploading the entire archive."""
+    check(sys.stdin.isatty())
+    source = args.output / ARCHIVE
+    _no_symlinks(source)
+    _no_symlinks(args.keys)
+    check(not (args.output / SIDECAR).exists(), "Recovery envelope already exists")
+    print("Сверяю SHA-256 исходного пакета…", flush=True)
+    checksum = digest(source)
+    check((args.output / "SHA256SUMS").read_text(encoding="ascii").strip() == checksum + "  " + ARCHIVE)
+    password = getpass.getpass("Придумайте новый пароль восстановления (от 16 символов): ")
+    check(len(password) >= 16 and password == getpass.getpass("Повторите пароль: "))
+    protect(args.output / SIDECAR, checksum, read_key(args.keys), password)
+    print("Файл восстановления создан и проверен. Храните пароль отдельно:", SIDECAR)
+
+
 def portable(args):
     """Make an independently recoverable, password-protected copy for another machine."""
     check(sys.stdin.isatty() and not args.portable.exists())
@@ -120,7 +137,7 @@ def portable(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
-    for name in ("build", "verify", "portable"):
+    for name in ("build", "verify", "portable", "wrap"):
         command = sub.add_parser(name)
         command.add_argument("--keys", type=Path, required=True)
         command.add_argument("--output", type=Path, required=True)
@@ -131,7 +148,7 @@ def main():
             command.add_argument("--portable", type=Path, required=True)
     args = parser.parse_args()
     try:
-        {"build": build, "verify": verify, "portable": portable}[args.action](args)
+        {"build": build, "verify": verify, "portable": portable, "wrap": wrap}[args.action](args)
     except Exception as exc:
         # Never report values, filenames, account identifiers, database rows or credentials.
         trace = exc.__traceback__

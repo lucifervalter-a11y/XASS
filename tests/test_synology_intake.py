@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import json
+import secrets
 from pathlib import Path
 import tarfile
 import tempfile
 import unittest
 
 from deploy.synology import intake
+from cryptography.exceptions import InvalidTag
 from app.services import legacy_recovery
+from app.services.recovery_envelope import SIDECAR, protect, unlock
 from app.services.server_backup import encrypted_writer
 
 
@@ -42,6 +45,28 @@ def fixture(target, password):
 
 
 class SynologyIntakeTests(unittest.TestCase):
+    def test_password_envelope_tamper_misassociation_and_existing_key(self):
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / SIDECAR
+            password = "fixture-only-passphrase"
+            secret = secrets.token_urlsafe(36)
+            expected = "41" * 32
+            protect(path, expected, secret, password)
+            self.assertNotIn(secret, path.read_text())
+            self.assertNotIn(password, path.read_text())
+            self.assertEqual(unlock(path, expected, password), secret)
+            with self.assertRaises(FileExistsError):
+                protect(path, expected, secret, password)
+            with self.assertRaises(InvalidTag):
+                unlock(path, expected, password + "1")
+            with self.assertRaises(ValueError):
+                unlock(path, "42" * 32, password)
+            data = json.loads(path.read_bytes())
+            data["archive"] = "42" * 32
+            path.write_text(json.dumps(data))
+            with self.assertRaises(InvalidTag):
+                unlock(path, "42" * 32, password)
+
     def test_isolated_intake(self):
         with tempfile.TemporaryDirectory() as work:
             folder = Path(work)
@@ -49,9 +74,11 @@ class SynologyIntakeTests(unittest.TestCase):
             inbox.mkdir()
             out.mkdir(mode=0o700)
             source = inbox / intake.FILENAME
-            password = "fixture-only-passphrase"
+            password = secrets.token_urlsafe(36)
             fixture(source, password)
             checksum = intake.digest(source)
+            protect(inbox / SIDECAR, checksum, password, "test-recovery-password")
+            password = unlock(inbox / SIDECAR, checksum, "test-recovery-password")
             self.assertEqual(intake.verify_delivery(inbox, checksum), source)
             with self.assertRaises(ValueError):
                 intake.stage(source, out, password + "X")

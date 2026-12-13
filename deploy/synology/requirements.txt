@@ -1,0 +1,5 @@
+sqlalchemy==2.0.42
+aiosqlite==0.21.0
+pydantic==2.11.7
+pydantic-settings==2.10.1
+cryptography==50.0.0

@@ -11,6 +11,7 @@ migration-system/
 restored/
 *.xass-server
 *.dpapi
+*.recovery-key
 *.tar.zst
 /deploy/synology/inbox/
 /deploy/synology/restore/
