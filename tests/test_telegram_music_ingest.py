@@ -203,6 +203,52 @@ class TelegramMusicIngestTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("SECRET", self.send.await_args.args[1])
         self.assertNotIn("api.telegram.org", self.send.await_args.args[1])
 
+    async def test_temporary_outage_retains_only_failed_song_and_replays_on_restart(self):
+        first = self.put("slow", message_id=1)
+        other = self.put("ok", silent_wav(8), message_id=2)
+        original = self.bot.get_file.side_effect
+
+        async def unstable(file_id):
+            if file_id == "slow":
+                raise httpx.ConnectError("fixture-only")
+            return await original(file_id)
+
+        self.bot.get_file.side_effect = unstable
+        self.service.enqueue(first)
+        self.service.enqueue(other)
+        await asyncio.wait_for(self.service.task, 5)
+        self.assertEqual(len(await self.rows()), 1)
+        journal = Path(self.settings.music_root) / ".telegram-ingest" / "pending"
+        self.assertEqual(len(list(journal.glob("*.json"))), 1)
+        self.assertIn("Осталось в очереди: 1", self.send.await_args.args[1])
+        self.assertNotIn("импорт завершён", self.send.await_args.args[1])
+        self.assertTrue(self.service.enqueue(first))
+        self.assertEqual(len(self.service._retry_tasks), 1)
+        await self.service.close()
+        self.bot.get_file.side_effect = original
+        self.service = ingest.TelegramMusicIngest(self.settings, self.bot, self.sessions, self.send, debounce_seconds=.01)
+        await self.service.start()
+        await asyncio.wait_for(self.service.task, 5)
+        self.assertEqual(len(await self.rows()), 2)
+        self.assertEqual(list(journal.glob("*.json")), [])
+        self.assertEqual(self.downloads, 2)
+
+    async def test_summary_failure_does_not_strand_later_song(self):
+        first = self.put("first")
+        second = self.put("second", silent_wav(6), message_id=2)
+
+        async def broken(*_):
+            if self.send.await_count == 1:
+                self.service.enqueue(second)
+                raise httpx.ReadError("offline")
+
+        self.send.side_effect = broken
+        self.service.enqueue(first)
+        await asyncio.wait_for(self.service.task, 5)
+        self.assertEqual(len(await self.rows()), 2)
+        self.assertFalse(self.service.pending_keys)
+        self.assertFalse(self.service._jobs)
+
     async def test_declared_oversize_is_rejected_before_request(self):
         value = self.put("big", file_size=ingest.TELEGRAM_MAX_BYTES + 1)
         with self.assertRaisesRegex(ingest.IngestError, "Mini App"):

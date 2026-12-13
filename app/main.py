@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.bot_api import TelegramBotClient
 from app.config import Settings, get_settings
 from app.db import SessionLocal, get_session, init_db
-from app.poller import telegram_polling_loop
+from app.poller import PollStatus, telegram_polling_loop
 from app.server_migration_api import build_router as build_server_migration_router
 from app.music_api import build_router as build_music_router
 from app.native_api import build_router as build_native_router, consume_native_proof
@@ -206,6 +206,7 @@ APP_VERSION = "0.21.5"
 
 settings = get_settings()
 bot_client = TelegramBotClient(settings.bot_token) if settings.bot_token else None
+poll_status = PollStatus()
 update_handler = TelegramUpdateHandler(settings, bot_client)
 conversation_avatar_fetch_slots = asyncio.Semaphore(3)
 
@@ -255,6 +256,8 @@ def _resolve_external_now_playing_text(payload: ExternalNowPlayingPayload) -> st
 
 
 async def require_setup_api_key(x_api_key: str | None = Header(default=None)) -> None:
+    if not settings.setup_api_key or settings.setup_api_key.startswith("change-me"):
+        raise HTTPException(status_code=503, detail="Setup API disabled")
     _verify_api_key(x_api_key, settings.setup_api_key, "setup")
 
 
@@ -690,7 +693,9 @@ async def _update_miniapp_menu_button(public_url: str) -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    if Path(".migration-pending").exists():
+    global poll_status
+    poll_status = PollStatus()
+    if Path(".migration-pending").exists() or Path("data/.migration-pending").exists():
         raise RuntimeError("Migration is staged. Stop the source server, then run deploy/migrate.py activate")
     require_explicit_global_agent_key(settings.agent_api_key, enabled=bool(getattr(settings, "agent_api_key_enabled", False)))
     ensure_data_dirs()
@@ -716,6 +721,7 @@ async def lifespan(_: FastAPI):
                     bot_client=bot_client,
                     update_handler=update_handler,
                     stop_event=stop_event,
+                    status=poll_status,
                 )
             )
         )
@@ -2021,6 +2027,8 @@ async def mini_diagnostics(
         config_issues.append("OWNER_USER_ID не настроен")
     if not settings.bot_token:
         config_issues.append("BOT_TOKEN не настроен")
+    elif not settings.use_polling and not _webhook_configured():
+        config_issues.append("Вебхук отключён: проверьте путь и секрет Telegram")
     if settings.setup_api_key.startswith("change-me"):
         config_issues.append("SETUP_API_KEY использует значение по умолчанию")
     if settings.agent_api_key.startswith("change-me"):
@@ -2036,7 +2044,7 @@ async def mini_diagnostics(
         if isinstance(item.payload, dict)
         and ((item.payload.get("result") in {"failed", "error"}) or item.payload.get("error"))
     ][:20]
-    metrics = collect_server_metrics(top_processes_limit=0)
+    metrics = await asyncio.to_thread(collect_server_metrics, top_processes_limit=0)
     return {
         "ok": True,
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -2046,6 +2054,8 @@ async def mini_diagnostics(
         "telegram": {
             "mode": "polling" if settings.use_polling else "webhook",
             "configured": bool(settings.bot_token),
+            "polling": poll_status.snapshot(settings.polling_request_timeout_sec) if settings.use_polling else None,
+            "webhook_ready": _webhook_configured(),
             "webhook_path_configured": bool(settings.telegram_webhook_path and "change-me" not in settings.telegram_webhook_path),
         },
         "background_tasks": {
@@ -2175,8 +2185,10 @@ async def mini_bootstrap(
     archive = await archive_summary(session)
     passkeys = await passkey_list_credentials(session, user.user_id) if user.is_owner else []
     admin_actions = await list_recent_admin_actions(session, 30) if user.is_owner else []
-    metrics = collect_server_metrics(top_processes_limit=settings.top_processes_limit)
-    services = collect_systemd_statuses(settings.monitored_services)
+    metrics, services = await asyncio.gather(
+        asyncio.to_thread(collect_server_metrics, top_processes_limit=settings.top_processes_limit),
+        asyncio.to_thread(collect_systemd_statuses, settings.monitored_services),
+    )
     quotes = load_quotes(Path(settings.quotes_json_path))
     windows_installer = installer_public_info(settings)
     latest_agent_version = str(windows_installer.get("version") or "0.0.0")
@@ -4105,8 +4117,10 @@ async def mini_restart(
 
 @app.get("/server/metrics", dependencies=[Depends(require_setup_api_key)])
 async def server_metrics() -> dict[str, Any]:
-    metrics = collect_server_metrics(top_processes_limit=settings.top_processes_limit)
-    services = collect_systemd_statuses(settings.monitored_services)
+    metrics, services = await asyncio.gather(
+        asyncio.to_thread(collect_server_metrics, top_processes_limit=settings.top_processes_limit),
+        asyncio.to_thread(collect_systemd_statuses, settings.monitored_services),
+    )
     return {"metrics": metrics, "services": services}
 
 
@@ -4130,22 +4144,37 @@ async def telegram_setup_webhook(payload: WebhookSetupPayload) -> dict[str, Any]
     if not bot_client:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="BOT_TOKEN is not configured")
 
-    webhook_url = f"{str(payload.public_base_url).rstrip('/')}/telegram/webhook/{settings.telegram_webhook_path}"
-    result = await bot_client.set_webhook(webhook_url, settings.telegram_secret_token or None)
-    return {"ok": True, "webhook_url": webhook_url, "result": result}
+    if not _webhook_configured():
+        raise HTTPException(status_code=409, detail="Webhook mode and secret must be configured")
+    base = payload.public_base_url
+    if base.scheme != "https" or base.username or base.password or base.query or base.fragment:
+        raise HTTPException(status_code=400, detail="Use an HTTPS base URL")
+    webhook_url = f"{str(base).rstrip('/')}/telegram/webhook/{settings.telegram_webhook_path}"
+    result = await bot_client.set_webhook(webhook_url, settings.telegram_secret_token)
+    return {"ok": True, "result": result}
+
+
+def _webhook_configured() -> bool:
+    return bool(bot_client and not settings.use_polling and settings.telegram_secret_token
+                and settings.telegram_webhook_path and not settings.telegram_webhook_path.startswith("change-me")
+                and not settings.telegram_secret_token.startswith("change-me"))
 
 
 @app.post("/telegram/webhook/{secret_path}")
 async def telegram_webhook(secret_path: str, request: Request) -> dict[str, bool]:
-    if secret_path != settings.telegram_webhook_path:
+    if not _webhook_configured() or not hmac.compare_digest(secret_path.encode(), settings.telegram_webhook_path.encode()):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Webhook path not found")
 
-    if settings.telegram_secret_token:
-        header_secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token")
-        if header_secret != settings.telegram_secret_token:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Telegram secret token")
+    header_secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
+    if not hmac.compare_digest(header_secret.encode(), settings.telegram_secret_token.encode()):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Telegram secret token")
 
-    update = await request.json()
+    try:
+        update = await request.json()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid Telegram update") from None
+    if not isinstance(update, dict) or type(update.get("update_id")) is not int or update["update_id"] < 0:
+        raise HTTPException(status_code=400, detail="Invalid Telegram update")
     async with SessionLocal() as session:
         await update_handler.handle_update(session, update)
     return {"ok": True}

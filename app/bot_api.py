@@ -15,12 +15,14 @@ class TelegramApiError(RuntimeError):
         status_code: int | None = None,
         error_code: int | None = None,
         description: str | None = None,
+        retry_after: int | None = None,
     ):
         super().__init__(message)
         self.method = method
         self.status_code = status_code
         self.error_code = error_code
         self.description = description
+        self.retry_after = retry_after
 
     def __str__(self) -> str:
         parts = [super().__str__()]
@@ -30,8 +32,8 @@ class TelegramApiError(RuntimeError):
             parts.append(f"http={self.status_code}")
         if self.error_code is not None:
             parts.append(f"tg={self.error_code}")
-        if self.description:
-            parts.append(f"desc={self.description}")
+        # Descriptions can echo message text, URLs or token-containing input.
+        # Keep it for in-process classification only.
         return " | ".join(parts)
 
 
@@ -101,23 +103,29 @@ class TelegramBotClient:
         except Exception:
             body = {}
 
-        if response.status_code >= 400:
+        if not isinstance(body, dict):
+            body = {}
+        parameters = body.get("parameters")
+        wait = parameters.get("retry_after") if isinstance(parameters, dict) else None
+        if type(wait) is not int or wait <= 0:
+            wait = None
+        code = body.get("error_code")
+        if type(code) is not int:
+            code = None
+        description = body.get("description")
+        if not isinstance(description, str):
+            description = None
+        if not 200 <= response.status_code < 300 or body.get("ok") is not True:
             raise TelegramApiError(
-                "Telegram API HTTP error",
+                "Telegram API HTTP error" if response.status_code >= 400 else "Telegram API returned ok=false",
                 method=method,
                 status_code=response.status_code,
-                error_code=body.get("error_code"),
-                description=body.get("description"),
+                error_code=code,
+                description=description,
+                retry_after=wait,
             )
-
-        if not body.get("ok"):
-            raise TelegramApiError(
-                "Telegram API returned ok=false",
-                method=method,
-                status_code=response.status_code,
-                error_code=body.get("error_code"),
-                description=body.get("description"),
-            )
+        if "result" not in body:
+            raise TelegramApiError("Missing Telegram API result", method=method, status_code=response.status_code)
         return body["result"]
 
     async def set_webhook(self, webhook_url: str, secret_token: str | None = None) -> dict[str, Any]:
@@ -149,7 +157,9 @@ class TelegramBotClient:
         # Telegram long-polling timeout should be lower than transport timeout.
         transport_timeout = httpx.Timeout(timeout=timeout + 15.0, connect=10.0)
         result = await self._request("getUpdates", payload=payload, timeout=transport_timeout)
-        return result if isinstance(result, list) else []
+        if not isinstance(result, list):
+            raise TelegramApiError("Invalid Telegram update list", method="getUpdates")
+        return result
 
     async def send_message(
         self,

@@ -152,7 +152,9 @@ async def offline_check_loop(
                     for item in load_rules(Path(settings.rules_json_path))
                     if item.get("condition") == "service_down" and str(item.get("service") or "").strip()
                 ]
-                service_statuses = collect_systemd_statuses(list(dict.fromkeys([*settings.monitored_services, *rule_services])))
+                service_statuses = await asyncio.to_thread(
+                    collect_systemd_statuses, list(dict.fromkeys([*settings.monitored_services, *rule_services]))
+                )
                 await evaluate_rules(session, settings, sources=sources, services=service_statuses)
                 await sync_profile_now_playing_from_heartbeat(session, settings, config.heartbeat_timeout_minutes)
                 if stale_sources:

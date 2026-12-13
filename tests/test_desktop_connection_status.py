@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -103,6 +104,25 @@ class DesktopConnectionStatusTests(unittest.TestCase):
 
 
 class DesktopLayoutTests(unittest.TestCase):
+    def settle(self, root, view, width):
+        # A geometry oscillation can keep root.update() busy forever. Keep
+        # pumping the real Tk event queue, but fail with an actionable view
+        # and the most active widget instead of hanging the entire suite.
+        import _tkinter
+        from collections import Counter
+
+        changes = Counter()
+        def watch(event):
+            changes[(str(event.widget), event.width, event.height)] += 1
+        binding = root.bind("<Configure>", watch, add="+")
+        try:
+            limit = time.monotonic() + 10
+            while root.tk.dooneevent(_tkinter.ALL_EVENTS | _tkinter.DONT_WAIT):
+                if time.monotonic() > limit:
+                    self.fail(f"Layout did not settle: {view} at {width}px; {changes.most_common(5)}")
+        finally:
+            root.unbind("<Configure>", binding)
+
     def test_all_pages_resize_without_clipped_panels_or_callback_errors(self) -> None:
         try:
             root = desktop_app.tk.Tk()
@@ -114,11 +134,11 @@ class DesktopLayoutTests(unittest.TestCase):
         try:
             for width in (900, 1360):
                 root.geometry(f"{width}x620+20000+20000")
-                root.update()
+                self.settle(root, "resize", width)
                 for view in ("overview", "connection", "commands", "files", "settings", "updates", "journal", "diagnostics", "archive"):
                     with self.subTest(width=width, view=view):
                         app.show_view(view)
-                        root.update()
+                        self.settle(root, view, width)
                         def check_panels(widget):
                             if isinstance(widget, desktop_app.ResponsiveColumns):
                                 for panel in widget.panels:

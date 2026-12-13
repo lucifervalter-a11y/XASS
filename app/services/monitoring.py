@@ -16,7 +16,8 @@ def collect_server_metrics(top_processes_limit: int = 5) -> dict[str, Any]:
     net = psutil.net_io_counters()
 
     process_items = []
-    for process in psutil.process_iter(["pid", "name", "cpu_percent", "memory_percent"]):
+    processes = psutil.process_iter(["pid", "name", "cpu_percent", "memory_percent"]) if top_processes_limit > 0 else ()
+    for process in processes:
         info = process.info
         process_items.append(
             {
@@ -56,7 +57,8 @@ def collect_systemd_statuses(services: list[str]) -> dict[str, str]:
     for service in services:
         try:
             proc = subprocess.run(
-                ["systemctl", "is-active", service],
+                ["systemctl", "is-active", "--", service],
+                timeout=3,
                 capture_output=True,
                 text=True,
                 check=False,

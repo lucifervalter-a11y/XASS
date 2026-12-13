@@ -26,6 +26,7 @@ import zipfile
 import httpx
 from sqlalchemy import select
 
+from app.bot_api import TelegramApiError
 from app.music_models import MusicTrack
 from app.services.music_library import FORMATS, archive_upload_limit, content_lock, display_title, filename, inspect_audio, track_path
 from app.services.music_storage import lock_content, lock_track
@@ -398,6 +399,8 @@ class TelegramMusicIngest:
         self.started = False
         self._jobs: dict[str, Attachment] = {}
         self._import_lock = asyncio.Lock()
+        self._retry_tasks: dict[str, asyncio.Task] = {}
+        self._retry_counts: dict[str, int] = {}
 
     def _journal_directory(self):
         root = private_root(self.settings)
@@ -510,6 +513,12 @@ class TelegramMusicIngest:
 
     async def close(self):
         self.closed = True
+        retries = list(self._retry_tasks.values())
+        for task in retries:
+            task.cancel()
+        if retries:
+            await asyncio.gather(*retries, return_exceptions=True)
+        self._retry_tasks.clear()
         if self.task and not self.task.done():
             self.task.cancel()
             try:
@@ -523,6 +532,35 @@ class TelegramMusicIngest:
                             self.debounce_seconds - (time.monotonic() - self.last_enqueued))) > 0:
             await asyncio.sleep(delay)
 
+    def _retry_later(self, item: Attachment, exc: Exception) -> bool:
+        """Retain the on-disk job and let unrelated songs proceed during an outage."""
+        if isinstance(exc, TelegramApiError):
+            code = exc.error_code or exc.status_code
+            if code is not None and code < 500 and code not in (408, 429):
+                return False
+        elif not isinstance(exc, (httpx.TransportError, TimeoutError)):
+            return False
+        if self.closed:
+            return True
+        key = item.receipt_keys()[0]
+        attempt = self._retry_counts.get(key, 0) + 1
+        self._retry_counts[key] = attempt
+        delay = max(min(300, 5 * 2 ** min(6, attempt - 1)), getattr(exc, "retry_after", 0) or 0)
+
+        async def resume():
+            try:
+                await asyncio.sleep(delay)
+                if self.closed or key not in self._jobs:
+                    return
+                self.pending.append(item)
+                if self.task is None or self.task.done():
+                    self.task = asyncio.create_task(self._run())
+            finally:
+                self._retry_tasks.pop(key, None)
+
+        self._retry_tasks[key] = asyncio.create_task(resume())
+        return True
+
     async def _run(self):
         try:
             while self.pending:
@@ -530,6 +568,7 @@ class TelegramMusicIngest:
                 waiting = sorted(self.pending, key=lambda item: item.message_id)
                 batch, self.pending = waiting[:MAX_BATCH_MESSAGES], waiting[MAX_BATCH_MESSAGES:]
                 result = ImportResult()
+                deferred = 0
                 index = 0
                 while index < len(batch):
                     item = batch[index]
@@ -540,6 +579,11 @@ class TelegramMusicIngest:
                     except Exception as exc:
                         # httpx exceptions can contain the BOT_TOKEN in a URL.
                         logger.warning("Telegram music import failed (%s)", type(exc).__name__)
+                        if self._retry_later(item, exc):
+                            if self._retry_counts.get(item.receipt_keys()[0]) == 1:
+                                deferred += 1
+                            index += 1
+                            continue
                         result.errors.append(f"{clean_text(item.name, 70)}: не удалось загрузить. Отправьте файл повторно")
                     # Cancellation deliberately bypasses this: replay unfinished
                     # owner-submitted jobs after restart. Finished receipts gate
@@ -552,6 +596,7 @@ class TelegramMusicIngest:
                     except (OSError, IngestError):
                         logger.warning("Could not remove a completed Telegram music journal entry")
                     self._jobs.pop(job_key, None)
+                    self._retry_counts.pop(job_key, None)
                     index += 1
                     if index == len(batch) and self.pending and len(batch) < MAX_BATCH_MESSAGES:
                         await self._quiet()
@@ -563,18 +608,25 @@ class TelegramMusicIngest:
                     result.errors.append(f"Очередь заполнена: отправьте ещё раз {self.overflow} файлов после этой пачки")
                     self.overflow = 0
                 try:
-                    await self.send_summary(batch[0].chat_id, self.summary(result))
+                    if deferred or result.errors or any(item.receipt_keys()[0] not in self._jobs for item in batch):
+                        await self.send_summary(batch[0].chat_id, self.summary(result, deferred=deferred))
+                except Exception as exc:
+                    logger.warning("Telegram import summary unavailable (%s)", type(exc).__name__)
                 finally:
                     for item in batch:
-                        self.pending_keys.difference_update(item.receipt_keys())
+                        if item.receipt_keys()[0] not in self._jobs:
+                            self.pending_keys.difference_update(item.receipt_keys())
         except asyncio.CancelledError:
             raise
         except Exception as exc:
             logger.warning("Telegram music batch failed (%s)", type(exc).__name__)
 
     @staticmethod
-    def summary(result: ImportResult) -> str:
-        lines = ["Музыка · импорт завершён", f"Добавлено: {len(result.added)} · Уже в библиотеке: {len(result.existing)}"]
+    def summary(result: ImportResult, *, deferred: int = 0) -> str:
+        title = "Музыка · жду подключения" if deferred else "Музыка · импорт завершён"
+        lines = [title, f"Добавлено: {len(result.added)} · Уже в библиотеке: {len(result.existing)}"]
+        if deferred:
+            lines.append(f"Осталось в очереди: {deferred}. Повторю автоматически, пересылать заново не нужно.")
         if result.skipped:
             lines.append(f"Пропущено не-аудиофайлов: {result.skipped}")
         if result.removed:
@@ -609,6 +661,13 @@ class TelegramMusicIngest:
                 response = await self.bot.open_file_stream(
                     remote_path, timeout=timeout, headers={"Accept-Encoding": "identity"},
                 )
+            except TelegramApiError as exc:
+                code = exc.error_code or exc.status_code
+                if code is None or code >= 500 or code in (408, 429):
+                    raise
+                raise IngestError("Telegram отклонил загрузку файла") from None
+            except (httpx.TransportError, TimeoutError):
+                raise
             except Exception:
                 raise IngestError("Telegram пока не отдал файл. Попробуйте отправить его повторно") from None
             try:
