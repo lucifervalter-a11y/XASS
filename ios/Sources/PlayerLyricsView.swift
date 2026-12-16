@@ -100,9 +100,10 @@ import UIKit
                     resumeTask?.cancel(); resumeTask = nil; following = true; heldIndex = nil
                     DispatchQueue.main.async { scroll(proxy, to: player.currentLyricIndex ?? 0, animated: false) }
                 }
-                .overlay(alignment: .bottom) {
+                // The buttons must not consume taps on the last visible line.
+                .safeAreaInset(edge: .bottom, spacing: 0) {
                     lyricsTools(lyrics)
-                        .padding(.horizontal, 20).padding(.bottom, 6)
+                        .padding(.horizontal, 20).padding(.vertical, 4)
                 }
             }
         }
@@ -244,7 +245,7 @@ struct TimedLyricLinesColumn: View, Equatable {
             }
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .foregroundStyle(.white.opacity(isCurrent ? 1 : max(0.25, 0.43 - Double(distance) * 0.035)))
             .scaleEffect(reduceMotion ? 1 : (isCurrent ? 1.025 : 0.955), anchor: .leading)
             .blur(radius: isCurrent || reduceMotion ? 0 : min(2.8, 0.7 + Double(distance) * 0.38))

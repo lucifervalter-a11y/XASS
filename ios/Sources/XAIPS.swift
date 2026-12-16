@@ -50,6 +50,7 @@ final class XAIPSCipher {
     let verification: String
     private let outward: SymmetricKey
     private let inward: SymmetricKey
+    private let pairing: SymmetricKey
     private let transcript: String
     private let outbound: String
     private let inbound: String
@@ -69,11 +70,37 @@ final class XAIPSCipher {
         inbound = creator ? "B>A" : "A>B"
         outward = expand("data/" + outbound)
         inward = expand("data/" + inbound)
+        pairing = expand("local-pair-v1")
         let number = expand("compare", bytes: 4).withUnsafeBytes { bytes in
             bytes.reduce(UInt32.zero) { ($0 << 8) | UInt32($1) }
         }
         let digits = String(format: "%08u", number % 100_000_000)
         verification = String(digits.prefix(4)) + " " + String(digits.suffix(4))
+    }
+
+    // Persist only the domain-separated pairing secret, never a transport
+    // key. Authenticate both directions of the fresh transcript on reconnect.
+    func localPair() -> Data { pairing.withUnsafeBytes { Data($0) } }
+
+    static func rendezvous(_ key: Data) throws -> String {
+        guard key.count == 32 else { throw XAIPSError.invalid }
+        let tag = HMAC<SHA256>.authenticationCode(for: Data("XASS/XAIPS/1/meeting-v1".utf8),
+                                                  using: SymmetricKey(data: key))
+        return XAIPSBytes.encode(Data(tag))
+    }
+    private func binding(_ direction: String) -> Data {
+        Data("\(transcript)|resume-v1|\(direction)".utf8)
+    }
+    func proof(_ key: Data) throws -> String {
+        guard key.count == 32 else { throw XAIPSError.invalid }
+        let tag = HMAC<SHA256>.authenticationCode(for: binding(outbound), using: SymmetricKey(data: key))
+        return XAIPSBytes.encode(Data(tag))
+    }
+    func accepts(_ proof: String, key: Data) -> Bool {
+        guard key.count == 32, proof.utf8.count == 43,
+              let tag = try? XAIPSBytes.decode(proof) else { return false }
+        return HMAC<SHA256>.isValidAuthenticationCode(tag, authenticating: binding(inbound),
+                                                       using: SymmetricKey(data: key))
     }
 
     private func nonce(_ sequence: Int) throws -> AES.GCM.Nonce {

@@ -43,7 +43,10 @@ struct NativeTransferFailure: Equatable {
     @Published var devices: [NativeDevice] = []
     @Published var players: [RemotePlayer] = []
     @Published var outputs: [PlayerOutput] = []
-    @Published var authorized = false
+    @Published var authorized = false {
+        didSet { if !authorized { exchangeIdentity = nil } }
+    }
+    @Published private(set) var exchangeIdentity: String?
     @Published var loading = false
     @Published var busy = false
     @Published var error: String?
@@ -304,6 +307,10 @@ struct NativeTransferFailure: Equatable {
             let bootstrap = try await api.request("/api/mini/bootstrap", method: "GET", body: nil)
             try Task.checkCancellation()
             guard libraryRequest == request else { return }
+            let identity = bootstrap["user"] as? [String: Any]
+            let owner = identity?["is_owner"] as? Bool == true ? identity?["id"] as? Int : nil
+            exchangeIdentity = ExchangePair.identity(origin: api.origin, owner: owner ?? 0,
+                                                       enrollment: authorization.identity.record?.deviceID ?? "")
             devices = (bootstrap["sources"] as? [[String: Any]] ?? []).compactMap(NativeDevice.init)
             // Refresh every row already loaded instead of replacing a long
             // library with page one. This also removes deleted tail rows and
@@ -448,6 +455,7 @@ struct NativeTransferFailure: Equatable {
         }
     }
     func disconnect() {
+        exchangeIdentity = nil
         cancelMusicImport()
         generation = UUID(); libraryRequest = UUID(); loading = false; foreground(false); ownsSession = false; pendingReport = nil; suppressReports = true
         reportTask?.cancel(); reportTask = nil; audio.disconnect(); imageCache.removeAllObjects(); transferFailure = nil
@@ -1561,6 +1569,7 @@ struct NativeTransferFailure: Equatable {
         guard !busy else { return }; busy = true; confirmationActivity?(true)
         defer { busy = false; confirmationActivity?(false) }
         try await authorization.enroll(pairInput: pairInput, deviceName: UIDevice.current.name)
+        exchangeIdentity = nil
         showEnrollment = false; await refresh(); notice = "Этот iPhone привязан для защищённого управления"
     }
     func deviceCommand(_ device: NativeDevice, command: String) async throws {

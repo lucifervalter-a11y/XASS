@@ -34,8 +34,19 @@ for line in lines:
         test=re.search(r"([a-zA-Z0-9_]+Tests)[ .](test[a-zA-Z0-9_]+)",line)
         name=(test[1]+"."+test[2]) if test else ""
         if loc: name+=(" "+loc[1]+":"+loc[2])
-        if name: items[name.strip()]=None
-for label in list(items)[:9] or ["No failing test identified; see Xcode build log"]:
+        if loc and not test:
+            # Only compile diagnostics from this public checkout. Assertions
+            # and process logs may contain unrelated runtime information.
+            for signature in ("no member named", "use of undeclared identifier", "cannot find",
+                              "incorrect argument", "type of expression", "cannot convert", "no such module",
+                              "no visible @interface", "not a member", "has no member", "ambiguous",
+                              "not found", "missing argument", "initialization", "cannot infer",
+                              "is unavailable", "does not conform"):
+                if signature.lower() in line.lower():
+                    name += " (" + signature + ")"
+                    break
+        if name and (loc or test): items[name.strip()]=None
+for label in list(items)[:30] or ["No failing test identified; see Xcode build log"]:
     prefix="::error::" if os.environ.get("GITHUB_ACTIONS")=="true" else ""
     print(prefix+step+": "+label)
 PY
@@ -44,11 +55,16 @@ PY
 if [[ "$step" == all || "$step" == mac ]]; then
 package="$root/status_agents/macos"
 swift test --package-path "$package" --scratch-path "$out/mac-build"
-swift build -c release --package-path "$package" --scratch-path "$out/mac-build" --product XASSMacStatus
-macbin=$(swift build -c release --package-path "$package" --scratch-path "$out/mac-build" --show-bin-path)
+for arch in arm64 x86_64; do
+  options=(-c release --package-path "$package" --scratch-path "$out/mac-$arch" --triple "$arch-apple-macosx13.0")
+  swift build "${options[@]}" --product XASSMacStatus
+  macbin=$(swift build "${options[@]}" --show-bin-path)
+  cp "$macbin/XASSMacStatus" "$out/XASS-$arch"
+done
 macapp="$out/XASS.app"
 mkdir -p "$macapp/Contents/MacOS" "$macapp/Contents/Resources" "$out/XASS.iconset"
-cp "$macbin/XASSMacStatus" "$macapp/Contents/MacOS/XASSMacStatus"
+lipo -create "$out/XASS-arm64" "$out/XASS-x86_64" -output "$macapp/Contents/MacOS/XASSMacStatus"
+lipo -verify_arch arm64 x86_64 "$macapp/Contents/MacOS/XASSMacStatus"
 cp "$package/PreviewInfo.plist" "$macapp/Contents/Info.plist"
 plutil -lint "$macapp/Contents/Info.plist"
 for edge in 16 32 128 256 512; do
@@ -72,7 +88,8 @@ sim=$(xcrun simctl list devices available --json | python3 -c 'import json,sys
 data=json.load(sys.stdin)["devices"]
 candidates=[d for rt,devices in data.items() if "iOS-" in rt and int(rt.split("iOS-")[-1].split("-")[0])>=17 for d in devices if d["name"].startswith("iPhone")]
 if not candidates: sys.exit("Добавьте iPhone Simulator с iOS 17 или новее в Xcode.")
-print(candidates[-1]["udid"])')
+phones=[d for d in candidates if d["name"] in ("iPhone 17","iPhone 16","iPhone 15")]
+print((phones or candidates)[-1]["udid"])')
 fi
 common=(-project "$root/ios/XASS.xcodeproj" -scheme XASS -derivedDataPath "$out/DerivedData" CODE_SIGNING_ALLOWED=NO)
 if [[ "$step" == all || "$step" == unit ]]; then
@@ -96,9 +113,11 @@ python3 -c 'import plistlib, zipfile
 with zipfile.ZipFile("XASS-0.22.0-unsigned.ipa") as z:
     for root,expected in [("Payload/XASS.app","app.xass.mobile"), ("Payload/XASS.app/PlugIns/XASSWidgets.appex","app.xass.mobile.widgets")]:
         p=plistlib.loads(z.read(root+"/Info.plist"))
-        if p.get("CFBundleIdentifier")!=expected or p.get("CFBundleShortVersionString")!="0.22.0" or p.get("CFBundleVersion")!="7" or "iPhoneOS" not in p["CFBundleSupportedPlatforms"]:
+        if p.get("CFBundleIdentifier")!=expected or p.get("CFBundleShortVersionString")!="0.22.0" or p.get("CFBundleVersion")!="8" or "iPhoneOS" not in p["CFBundleSupportedPlatforms"]:
             raise SystemExit("Incorrect application or widget version")
-        z.getinfo(root+"/"+p["CFBundleExecutable"])'
+        z.getinfo(root+"/"+p["CFBundleExecutable"])
+    z.getinfo("Payload/XASS.app/Frameworks/WebRTC.framework/WebRTC")
+    z.getinfo("Payload/XASS.app/WebRTC-LICENSE.txt")'
 shasum -a 256 XASS-0.22.0-unsigned.ipa XASS-0.22.0-local-macOS.zip > SHA256SUMS
 shasum -a 256 -c SHA256SUMS
 echo "Готово: $out. Для установки IPA подпишите приложение и виджет. macOS: локальная ad-hoc подпись, без нотарификации."

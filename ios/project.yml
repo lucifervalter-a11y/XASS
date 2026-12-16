@@ -7,7 +7,7 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "0.22.0"
-    CURRENT_PROJECT_VERSION: "7"
+    CURRENT_PROJECT_VERSION: "8"
     TARGETED_DEVICE_FAMILY: "1,2"
     SUPPORTS_MACCATALYST: NO
     ENABLE_USER_SCRIPT_SANDBOXING: YES
@@ -19,7 +19,11 @@ targets:
       - path: Sources
       - path: Shared
       - path: Resources
+      - path: Generated/WebRTC-LICENSE.txt
+        buildPhase: resources
     dependencies:
+      - framework: Generated/WebRTC.xcframework
+        embed: true
       - target: XASSWidgets
         embed: true
     settings:
@@ -37,7 +41,7 @@ targets:
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         NSFaceIDUsageDescription: "Защитить управление устройствами XASS и вашу библиотеку."
         NSSpeechRecognitionUsageDescription: "По вашему запросу расшифровать скачанную песню. По умолчанию распознавание локальное; распознавание Apple через интернет используется только если вы явно включите его."
-        NSLocalNetworkUsageDescription: "Передать уже скачанный трек на ваш компьютер XASS в той же сети Wi-Fi. Другие устройства библиотеку не получают."
+        NSLocalNetworkUsageDescription: "Связаться с вашим устройством для показа экрана или передачи трека по локальной сети. Начало показа требует вашего согласия."
         UIBackgroundModes: [audio]
         NSSupportsLiveActivities: true
         UILaunchScreen: {}
@@ -78,6 +82,8 @@ targets:
     sources: [Tests]
     dependencies:
       - target: XASS
+      - framework: Generated/WebRTC.xcframework
+        embed: false
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

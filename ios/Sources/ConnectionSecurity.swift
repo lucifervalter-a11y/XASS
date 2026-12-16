@@ -96,11 +96,12 @@ enum SecureStore {
         guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess else { return nil }
         return result as? Data
     }
-    static func save(_ data: Data, name: String) throws {
+    static func save(_ data: Data, name: String, onlyWhenUnlocked: Bool = false) throws {
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service, kSecAttrAccount as String: name]
         let attrs: [String: Any] = [kSecValueData as String: data,
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
+            kSecAttrAccessible as String: onlyWhenUnlocked ? kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+                                                          : kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
         let result = SecItemUpdate(query as CFDictionary, attrs as CFDictionary)
         if result == errSecItemNotFound {
             guard SecItemAdd(query.merging(attrs) { _, new in new } as CFDictionary, nil) == errSecSuccess else { throw XASSErr.keychain }

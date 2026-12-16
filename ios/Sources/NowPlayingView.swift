@@ -19,7 +19,7 @@ import UIKit
     @State private var look = PlayerArtworkLook.neutral
     @State private var fileArtwork: FileArtwork?
     @State private var hostBottom: CGFloat?
-    @State private var clearance: CGFloat = 49
+    @State private var clearance: CGFloat = 66
     /// Now Playing is in the hierarchy (while open and for the whole collapse).
     @State private var cardMounted = false
     /// Animated hero state. true: the card is full screen and owns every hero id;
@@ -55,8 +55,9 @@ import UIKit
     /// last plausible value (keyboard or rotation mid-flight produce outliers).
     private func updateClearance() {
         guard let hostBottom = hostBottom, let tabBottom = tabContentBottom else { return }
-        let value = (hostBottom - tabBottom).rounded()
-        if value >= 0, value <= 140, abs(value - clearance) > 0.5 { clearance = value }
+        let value = PlayerLayout.clearance(measured: hostBottom - tabBottom, previous: clearance,
+                                           minimum: PlayerLayout.phoneTabFloor)
+        if abs(value - clearance) > 0.5 { clearance = value }
     }
 
     var body: some View {
@@ -75,6 +76,7 @@ import UIKit
                                     .onChange(of: proxy.size.height) { _, height in onMiniHeightChange(height) }
                             }
                         }
+                        .contentShape(Rectangle())
                         .padding(.bottom, clearance)
                         .opacity(miniVisible ? 1 : 0)
                         .allowsHitTesting(miniVisible)
@@ -101,7 +103,7 @@ import UIKit
         .coordinateSpace(.named(PlayerHostSpace.name))
         .background {
             GeometryReader { proxy in
-                let bottom = proxy.frame(in: .global).maxY
+                let bottom = proxy.frame(in: .global).maxY - proxy.safeAreaInsets.bottom
                 Color.clear
                     .allowsHitTesting(false)
                     .onAppear { hostBottom = bottom; updateClearance() }
@@ -367,6 +369,7 @@ private struct MiniPlayerProgress: View {
                 }
         }
         .frame(height: 2)
+        .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 }

@@ -137,7 +137,7 @@ import PhotosUI
                     VStack(alignment: .leading, spacing: 9) {
                         Label("XAIPS", systemImage: "lock.fill").font(.caption.bold()).tracking(1).opacity(0.82)
                         Text("Обмен").font(.title.bold())
-                        Text("Файлы и сообщения").font(.subheadline).foregroundStyle(.white.opacity(0.86))
+                        Text("Сообщения, файлы и экран").font(.subheadline).foregroundStyle(.white.opacity(0.86))
                         Label("Связать", systemImage: "plus").font(.subheadline.bold()).padding(.vertical, 9)
                             .padding(.horizontal, 15).background(.white, in: Capsule()).foregroundStyle(.indigo).padding(.top, 6)
                     }

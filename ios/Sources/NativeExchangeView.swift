@@ -20,6 +20,9 @@ private struct ExchangeDocument: FileDocument {
     @State private var entered = ""
     @State private var draft = ""
     @State private var confirmEnd = false
+    @State private var confirmRemember = false
+    @State private var confirmForget = false
+    @State private var arrival: UUID?
     @Environment(\.scenePhase) private var phase
     init(store: NativeStore) {
         self.store = store
@@ -47,6 +50,11 @@ private struct ExchangeDocument: FileDocument {
         .navigationTitle("Обмен")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if exchange.stage == .connected {
+                ToolbarItem(placement: .topBarTrailing) {
+                    ExchangeDisplayStop(display: exchange.display)
+                }
+            }
             if exchange.stage != .start {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Завершить", role: .destructive) { confirmEnd = true }
@@ -68,8 +76,47 @@ private struct ExchangeDocument: FileDocument {
             else { exchange.note = "Файл не сохранён. Повторите попытку." }
         }
         .onChange(of: store.authorized) { _, authorized in if !authorized { exchange.close() } }
+        .onChange(of: store.exchangeIdentity, initial: true) { _, identity in
+            exchange.setIdentity(identity)
+        }
+        .onChange(of: phase) { _, value in
+            if value != .active { exchange.display.inactive(background: value == .background) }
+        }
+        .onAppear {
+            exchange.display.foreground = { [weak store, weak exchange] in
+                store?.canSendActions() == true && exchange?.selectingFile == false && exchange?.savingFile == false
+            }
+            exchange.incoming = { arrival = UUID() }
+        }
+        .sensoryFeedback(.success, trigger: arrival)
+        .overlay(alignment: .top) {
+            if arrival != nil && phase == .active {
+                Label("Новое сообщение", systemImage: "message.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 18).padding(.vertical, 11)
+                    .background(.regularMaterial, in: Capsule())
+                    .shadow(color: .black.opacity(0.13), radius: 8, y: 3)
+                    .allowsHitTesting(false)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .task(id: arrival) {
+            guard arrival != nil else { return }
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            arrival = nil
+        }
+        .confirmationDialog("Запомнить это устройство?", isPresented: $confirmRemember, titleVisibility: .visible) {
+            Button("Запомнить") { exchange.remember() }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("Прежняя пара будет заменена. Подтвердите сохранение на обоих устройствах. Показ экрана всегда требует отдельного согласия.")
+        }
+        .confirmationDialog("Забыть устройство?", isPresented: $confirmForget, titleVisibility: .visible) {
+            Button("Забыть", role: .destructive) { exchange.forget() }
+            Button("Отмена", role: .cancel) {}
+        }
         .onChange(of: exchange.stage) { _, next in
-            if next == .start { draft = ""; entered = "" }
+            if next == .start { draft = ""; entered = ""; arrival = nil; confirmRemember = false }
         }
         .privacySensitive()
         .overlay {
@@ -77,10 +124,22 @@ private struct ExchangeDocument: FileDocument {
                 ZStack { Color.black; Image(systemName: "lock.shield").font(.largeTitle) }.ignoresSafeArea()
             }
         }
-        .onDisappear { exchange.close() }
+        .onDisappear { exchange.incoming = nil; exchange.close() }
     }
 
     @ViewBuilder private var start: some View {
+        if exchange.hasPair {
+            VStack(alignment: .leading, spacing: 12) {
+                Label("Знакомое устройство", systemImage: "checkmark.shield").font(.headline)
+                Text("Нажмите «Подключиться без кода» на обоих устройствах.")
+                    .font(.callout).foregroundStyle(.secondary)
+                Button("Подключиться без кода") { exchange.reconnect() }
+                    .buttonStyle(.borderedProminent).controlSize(.large)
+                    .accessibilityIdentifier("exchangeReconnect")
+                Button("Забыть устройство", role: .destructive) { confirmForget = true }
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
+        }
         VStack(alignment: .leading, spacing: 14) {
             Image(systemName: "laptopcomputer.and.iphone").font(.system(size: 42, weight: .medium))
             Text("Первое устройство").font(.title2.bold())
@@ -108,18 +167,24 @@ private struct ExchangeDocument: FileDocument {
         let number = waiting ? String(exchange.room.prefix(5)) + " " + String(exchange.room.suffix(5)) : exchange.code
         return VStack(spacing: 18) {
             Image(systemName: "lock.shield").font(.largeTitle).foregroundStyle(.tint)
-            Text(waiting ? "Код подключения" : "Сверьте цифры").font(.title2.bold())
-            Text(number).font(.system(.largeTitle, design: .monospaced).bold())
-                .lineLimit(1).minimumScaleFactor(0.65)
-            if waiting {
-                Text("Введите код на другом устройстве в течение двух минут.")
-                ProgressView()
-            } else if exchange.accepted {
-                ProgressView("Ждём подтверждения на втором устройстве…")
+            if exchange.reconnecting {
+                Text("Знакомое устройство").font(.title2.bold())
+                Text("На втором устройстве откройте «Обмен» и подключитесь без кода.")
+                ProgressView(waiting ? "Ждём второе устройство…" : "Проверяем пару…")
             } else {
-                Text("Продолжайте только при совпадении цифр на обоих экранах.")
-                Button("Цифры совпадают") { exchange.verify() }.buttonStyle(.borderedProminent).controlSize(.large)
-                Button("Не совпадают", role: .destructive) { exchange.close(XAIPSError.mismatch.localizedDescription) }
+                Text(waiting ? "Код подключения" : "Сверьте цифры").font(.title2.bold())
+                Text(number).font(.system(.largeTitle, design: .monospaced).bold())
+                    .lineLimit(1).minimumScaleFactor(0.65)
+                if waiting {
+                    Text("Введите код на другом устройстве в течение двух минут.")
+                    ProgressView()
+                } else if exchange.accepted {
+                    ProgressView("Ждём подтверждения на втором устройстве…")
+                } else {
+                    Text("Продолжайте только при совпадении цифр на обоих экранах.")
+                    Button("Цифры совпадают") { exchange.verify() }.buttonStyle(.borderedProminent).controlSize(.large)
+                    Button("Не совпадают", role: .destructive) { exchange.close(XAIPSError.mismatch.localizedDescription) }
+                }
             }
         }.multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(24)
             .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 24))
@@ -129,9 +194,14 @@ private struct ExchangeDocument: FileDocument {
         HStack {
             Label("XAIPS · На связи", systemImage: "lock.fill").foregroundStyle(.green).font(.headline)
             Spacer()
-            Button { exchange.selectingFile = true } label: { Label("Файл", systemImage: "paperclip") }
+            Button { exchange.openFiles() } label: { Label("Файл", systemImage: "paperclip") }
                 .buttonStyle(.bordered).disabled(exchange.file != nil)
         }
+        if exchange.identity != nil && !exchange.reconnecting && !exchange.rememberedHere {
+            Button { confirmRemember = true } label: { Label("Запомнить устройство", systemImage: "link") }
+                .buttonStyle(.bordered).accessibilityIdentifier("exchangeRemember")
+        }
+        ExchangeDisplayCard(display: exchange.display)
         if let file = exchange.file { fileCard(file) }
         ForEach(exchange.messages) { item in
             Text(item.text).textSelection(.enabled).padding(.vertical, 10).padding(.horizontal, 15)
@@ -162,7 +232,7 @@ private struct ExchangeDocument: FileDocument {
                     Button("Принять") { exchange.acceptFile() }.buttonStyle(.borderedProminent)
                 }
                 if file.step == .received {
-                    Button("Сохранить") { exchange.savingFile = true }.buttonStyle(.borderedProminent)
+                    Button("Сохранить") { exchange.openFiles(saving: true) }.buttonStyle(.borderedProminent)
                 }
                 Button(file.step == .done || file.step == .received ? "Закрыть" : "Отменить") { exchange.cancelFile() }
             }

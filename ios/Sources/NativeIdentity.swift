@@ -52,6 +52,7 @@ final class NativeIdentity {
     }
     func saveDeviceID(_ id: String) throws {
         guard !id.isEmpty, id.count <= 160, var value = record else { throw OwnerAPIError.invalidResponse }
+        if value.deviceID != id { SecureStore.remove(ExchangePair.name(origin)) }
         value.deviceID = id; try SecureStore.save(JSONEncoder().encode(value), name: recordName)
     }
     func sign(_ message: String, reason: String) async throws -> String {
@@ -79,6 +80,7 @@ final class NativeIdentity {
     }
     func forget() {
         SecItemDelete([kSecClass as String: kSecClassKey, kSecAttrApplicationTag as String: tag] as CFDictionary)
+        SecureStore.remove(ExchangePair.name(origin))
         SecureStore.remove(recordName)
     }
 }

@@ -55,14 +55,64 @@ import UniformTypeIdentifiers
     private var epoch = UUID()
     private static let chunk = 49152
     private static let limit = 32 * 1024 * 1024
-    init(api: OwnerService) { self.api = api }
+    let display = ExchangeDisplay()
+    @Published private(set) var hasPair = false
+    @Published private(set) var reconnecting = false
+    @Published private(set) var rememberedHere = false
+    @Published private(set) var identity: String?
+    private var remembered: Data?
+    var incoming: (() -> Void)?
 
-    func connect(input: String? = nil) {
+    init(api: OwnerService) {
+        self.api = api
+        display.send = { [weak self] kind, value in
+            guard let self, self.stage == .connected else { throw XAIPSError.inactive }
+            try self.enqueue(kind, value)
+        }
+    }
+
+    func setIdentity(_ binding: String?) {
+        if binding != identity { close() }
+        identity = binding
+        hasPair = binding.flatMap { ExchangePair.load(origin: api.origin, identity: $0) } != nil
+    }
+    func remember() {
+        guard stage == .connected, let identity, !reconnecting, let cipher else { return }
+        do {
+            try ExchangePair.save(origin: api.origin, identity: identity, secret: cipher.localPair())
+            hasPair = true
+            rememberedHere = true
+            note = "Сохранено на этом iPhone. Нажмите «Запомнить» и на втором устройстве."
+        } catch { note = "Не удалось сохранить пару. Устройство доступно по коду." }
+    }
+    func openFiles(saving: Bool = false) {
+        guard stage == .connected else { return }
+        if display.phase != .idle { display.stop("Показ остановлен перед открытием «Файлов».") }
+        if saving { savingFile = true } else { selectingFile = true }
+    }
+    func forget() {
+        guard stage == .start else { return }
+        SecureStore.remove(ExchangePair.name(api.origin))
+        hasPair = SecureStore.load(ExchangePair.name(api.origin)) != nil
+        note = hasPair ? "Не удалось удалить пару." : "Для следующего подключения понадобится код."
+    }
+    func reconnect() {
+        guard stage == .start, let identity else { return }
+        guard let stored = ExchangePair.load(origin: api.origin, identity: identity) else {
+            hasPair = false; note = "Свяжите устройства заново по коду."; return
+        }
+        begin(input: nil, stored: stored)
+    }
+
+    func connect(input: String? = nil) { begin(input: input, stored: nil) }
+
+    private func begin(input: String?, stored: Data?) {
         guard stage == .start else { return }
         let value = input?.uppercased().filter { !$0.isWhitespace && $0 != "-" }
         if let value, value.range(of: #"^[2-9A-HJ-NP-Z]{10}$"#, options: .regularExpression) == nil {
             note = "Введите 10 символов с экрана первого устройства."; return
         }
+        remembered = stored; reconnecting = stored != nil
         note = nil; stage = .loading
         let marker = UUID()
         epoch = marker
@@ -70,9 +120,10 @@ import UniformTypeIdentifiers
             guard let self else { return }
             do {
                 let identity = XAIPSIdentity()
-                let path = "/api/mini/link/" + (value == nil ? "create" : "join")
+                let path = "/api/mini/link/" + (stored != nil ? "rendezvous" : value == nil ? "create" : "join")
                 var body = ["key": identity.key]
                 if let value { body["room"] = value }
+                if let stored { body["hint"] = try XAIPSCipher.rendezvous(stored) }
                 let reply = try await api.request(path, method: "POST", body: body)
                 guard let room = reply["room"] as? String, room.count == 10,
                       value == nil || value == room, let ticket = reply["ticket"] as? String,
@@ -84,8 +135,10 @@ import UniformTypeIdentifiers
                 auth = ["room": room, "ticket": ticket]
                 self.room = room
                 stage = .waiting
-                try pair(identity, key: reply["key"] as? String, creator: value == nil)
-                try await poll(identity, creator: value == nil, marker: marker)
+                let other = reply["key"] as? String
+                let creator = stored != nil ? other == nil : value == nil
+                try pair(identity, key: other, creator: creator)
+                try await poll(identity, creator: creator, marker: marker)
             } catch {
                 if epoch == marker { close(error.localizedDescription) }
             }
@@ -105,6 +158,10 @@ import UniformTypeIdentifiers
         remoteKey = key
         code = cipher?.verification ?? ""
         stage = .comparing
+        if let remembered, let cipher {
+            accepted = true
+            try enqueue("verified", ["proof": try cipher.proof(remembered), "screen":"rtc1"])
+        }
     }
 
     private func poll(_ identity: XAIPSIdentity, creator: Bool, marker: UUID) async throws {
@@ -122,6 +179,7 @@ import UniformTypeIdentifiers
                 if let failure = error as? OwnerAPIError, failure.status < 500 && failure.status != 408 {
                     throw failure
                 }
+                display.stop("Связь прервалась. Показ остановлен.")
                 failures += 1
                 guard failures <= 5, error is URLError || error is OwnerAPIError else { throw error }
                 note = "Связь прервалась. Повторяем подключение…"
@@ -166,7 +224,7 @@ import UniformTypeIdentifiers
     func verify() {
         guard stage == .comparing, !accepted else { return }
         accepted = true
-        do { try enqueue("verified") } catch { close(error.localizedDescription) }
+        do { try enqueue("verified", ["screen":"rtc1"]) } catch { close(error.localizedDescription) }
     }
 
     func sendText(_ text: String) -> Bool {
@@ -185,11 +243,17 @@ import UniformTypeIdentifiers
     private func append(_ text: String, outgoing: Bool) {
         messages.append(Message(text: text, outgoing: outgoing))
         if messages.count > 100 { messages.removeFirst() }
+        if !outgoing { incoming?() }
     }
 
     private func receive(_ message: [String: Any]) throws {
         guard let type = message["type"] as? String else { throw XAIPSError.invalid }
         if type == "verified", !receiverVerified {
+            if let remembered {
+                guard let proof = message["proof"] as? String,
+                      cipher?.accepts(proof, key: remembered) == true else { throw XAIPSError.mismatch }
+            } else if message["proof"] != nil { throw XAIPSError.mismatch }
+            display.capability(message["screen"] as? String == "rtc1")
             receiverVerified = true; ready(); return
         }
         guard stage == .connected else { throw XAIPSError.invalid }
@@ -198,9 +262,9 @@ import UniformTypeIdentifiers
         }
         guard let id = message["id"] as? String, id.utf8.count == 22,
               id.range(of: #"^[a-zA-Z0-9_-]+$"#, options: .regularExpression) != nil else { throw XAIPSError.invalid }
-        if type == "screen-invite" {
-            try enqueue("screen-end", ["id": id])
-            note = "Для просмотра экрана используйте «Обмен» в веб-приложении."; return
+        if type.hasPrefix("screen-") {
+            display.receive(type, id: id, sdp: message["sdp"] as? String)
+            return
         }
         if type == "file-offer" {
             guard file == nil, let size = message["size"] as? Int, (1...Self.limit).contains(size),
@@ -301,6 +365,8 @@ import UniformTypeIdentifiers
         _ = try await api.request("/api/mini/link/leave", method: "POST", body: info)
     }
     func close(_ reason: String? = nil) {
+        display.stop(notify: false); display.capability(false)
+        remembered = nil; rememberedHere = false; reconnecting = false
         let info = auth
         epoch = UUID()
         job?.cancel(); job = nil

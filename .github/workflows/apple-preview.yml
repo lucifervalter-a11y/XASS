@@ -17,8 +17,8 @@ concurrency:
 jobs:
   preview:
     if: github.repository == 'lucifervalter-a11y/XASS' && github.event.repository.private == false
-    runs-on: macos-26-intel
-    timeout-minutes: 85
+    runs-on: macos-26
+    timeout-minutes: 95
     steps:
       - uses: actions/checkout@v6
         with:
@@ -29,8 +29,16 @@ jobs:
             /status_agents/macos/
             /scripts/build_apple_preview.sh
             /assets/xass-app-icon-source.png
-      - name: Prepare project generator
-        run: command -v xcodegen || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+      - name: Prepare verified XcodeGen
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 --max-time 120 \
+            'https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip' -o xcodegen.zip
+          echo '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip' | shasum -a 256 -c -
+          ditto -x -k xcodegen.zip "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" --help >/dev/null
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
       - name: Test and package the macOS app
         run: bash scripts/build_apple_preview.sh mac
       - name: Run iOS unit tests

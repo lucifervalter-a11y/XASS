@@ -61,14 +61,25 @@ final class NativeNowPlayingInterfaceTests: XCTestCase {
 
     @MainActor func testLyricsScreenHighlightsAndSeeks() throws {
         let app = launch(screen: "lyrics")
-        // Fixture starts at 0:41 (line 7); line 10 starts at 0:53, so only a seek highlights it within the timeout.
-        let line = app.buttons["lyric-line-10"]
-        XCTAssertTrue(line.waitForExistence(timeout: 10))
+        let toggle = app.buttons["nativePlayerToggle"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 15))
+        // Freeze the fixture at its current position before choosing a line:
+        // a slow runner cannot satisfy the assertion by advancing the clock.
+        toggle.tap()
+        let paused = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Слушать"), object: toggle)
+        XCTAssertEqual(XCTWaiter.wait(for: [paused], timeout: 5), .completed)
         let current = NSPredicate(format: "value == %@", "Текущая строка")
-        XCTAssertTrue(app.buttons.matching(current).firstMatch.waitForExistence(timeout: 5), "One line is highlighted in sync with the fixture clock")
+        let active = app.buttons.matching(current).firstMatch
+        XCTAssertTrue(active.waitForExistence(timeout: 5), "One line is highlighted in sync with the fixture clock")
+        let start = try XCTUnwrap(Int(active.identifier.dropFirst("lyric-line-".count)))
+        let line = app.buttons["lyric-line-\(start + 1)"]
+        XCTAssertTrue(line.waitForExistence(timeout: 5) && line.isHittable)
+        XCTAssertNotEqual(line.value as? String, "Текущая строка")
         line.tap()
         let selected = XCTNSPredicateExpectation(predicate: current, object: line)
-        XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 4), .completed, "Tapping a line seeks to it")
+        XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed, "Tapping a line seeks to it")
+        XCTAssertEqual(app.buttons.matching(current).count, 1)
+        XCTAssertEqual(toggle.label, "Слушать", "Seek must preserve pause")
         capture(app, "NowPlaying-Lyrics-Seek")
     }
 
@@ -85,7 +96,10 @@ final class NativeNowPlayingInterfaceTests: XCTestCase {
             XCTAssertTrue(app.staticTexts["Тестовый XASS"].waitForExistence(timeout: 3))
             let mini = app.buttons["nativeMiniPlayer"]
             XCTAssertTrue(mini.waitForExistence(timeout: 3))
-            XCTAssertTrue(app.buttons["miniPlayerPlayPause"].isHittable)
+            let play = app.buttons["miniPlayerPlayPause"]
+            XCTAssertTrue(play.isHittable)
+            XCTAssertLessThanOrEqual(play.frame.maxY, app.tabBars.firstMatch.frame.minY,
+                                     "Mini player must not intercept tab bar taps")
             XCTAssertFalse(toggle.exists)
             mini.doubleTap()
             XCTAssertTrue(toggle.waitForExistence(timeout: 3))

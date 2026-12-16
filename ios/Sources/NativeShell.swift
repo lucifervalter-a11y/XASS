@@ -286,8 +286,9 @@ enum NativeShellSheet: Hashable, Identifiable {
             // on iPad iOS 18 where the tab bar is on top). The player host turns this
             // into the mini player's clearance instead of a hardcoded 49/50 pt.
             GeometryReader { proxy in
-                let bottom = proxy.frame(in: .global).maxY
+                let bottom = proxy.frame(in: .global).maxY - proxy.safeAreaInsets.bottom
                 Color.clear
+                    .allowsHitTesting(false)
                     .onAppear { if selectedTab == tag { tabContentBottom = bottom } }
                     .onChange(of: bottom) { _, value in if selectedTab == tag { tabContentBottom = value } }
                     .onChange(of: selectedTab) { _, selected in if selected == tag { tabContentBottom = bottom } }

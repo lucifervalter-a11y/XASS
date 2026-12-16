@@ -113,7 +113,10 @@ import WebKit
         // Server data and the user's downloaded audio are not deleted.
         guard !clearingSession else { return }
         clearingSession = true
-        if let origin = origin { SecureStore.remove("session-" + origin.namespace) }
+        if let origin = origin {
+            SecureStore.remove("session-" + origin.namespace)
+            SecureStore.remove(ExchangePair.name(origin))
+        }
         authGeneration = UUID(); authContext?.invalidate(); authContext = nil
         authenticating = false; pendingUnlock = false
         SecureStore.remove("origin"); native?.disconnect(); native = nil; audio.disconnect(); origin = nil; pendingNativePair = nil

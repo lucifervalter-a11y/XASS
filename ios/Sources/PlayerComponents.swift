@@ -14,6 +14,19 @@ import UIKit
 enum PlayerLayout {
     /// Space tab content reserves above the tab bar for the floating mini player.
     static let miniReservedHeight: CGFloat = 76
+
+    // A tab can report the full host bounds for one layout pass during
+    // transitions. Never let a transient zero put the pill on top of tabs.
+    static func clearance(measured: CGFloat, previous: CGFloat, minimum: CGFloat) -> CGFloat {
+        guard measured.isFinite, (0...140).contains(measured) else { return max(minimum, previous) }
+        return max(minimum, measured.rounded())
+    }
+
+    @MainActor static var phoneTabFloor: CGFloat {
+        guard UIDevice.current.userInterfaceIdiom == .phone else { return 0 }
+        if #available(iOS 26.0, *) { return 66 }
+        return 49
+    }
 }
 
 /// SwiftUI's system Reduce Motion value is read-only. Fixture tests can force

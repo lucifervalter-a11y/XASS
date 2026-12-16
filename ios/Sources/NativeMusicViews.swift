@@ -243,7 +243,6 @@ private struct NativeLibraryBrowser: View, Equatable {
     private var rows: [LibraryTrack] { snapshot.rows }
 
     @State private var songs = false
-    @State private var scrolledArtworkID: Int?
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
@@ -297,7 +296,8 @@ private struct NativeLibraryBrowser: View, Equatable {
             .frame(maxWidth: 850).frame(maxWidth: .infinity)
         }
         .background(Color.black)
-        .scrollPosition(id: $scrolledArtworkID, anchor: .top)
+        // The cover grid follows the directory. Restoring to its first
+        // artwork used to jump over the directory after leaving Songs.
         .accessibilityIdentifier("nativeLibraryLanding")
     }
 
@@ -335,7 +335,6 @@ private struct NativeLibraryBrowser: View, Equatable {
                     }
             }
         }
-        .scrollTargetLayout()
     }
 
     private var songBrowser: some View {

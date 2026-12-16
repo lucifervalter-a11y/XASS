@@ -22,6 +22,18 @@ final class NativeInterfaceTests: XCTestCase {
         }
     }
 
+    @MainActor func testExchangeIsNativeAndNeedsFirstPairing() {
+        let app = launch(screen: "home")
+        let exchange = app.buttons["nativeHomeExchange"]
+        XCTAssertTrue(exchange.waitForExistence(timeout: 12))
+        exchange.tap()
+        XCTAssertTrue(app.buttons["exchangeCreate"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.textFields["exchangeCode"].exists)
+        XCTAssertFalse(app.buttons["exchangeReconnect"].exists)
+        XCTAssertFalse(app.buttons["exchangeBeginDisplay"].exists)
+        XCTAssertEqual(app.webViews.count, 0)
+    }
+
     @MainActor func testRealNativeLibraryPlayerAndDeviceConfirmation() throws {
         let app = launch(screen: "home")
         selectTab("Музыка", in: app)
@@ -156,8 +168,9 @@ final class NativeInterfaceTests: XCTestCase {
     @MainActor func testLyricsAndQueueKeepNativeControls() throws {
         let app = launch(screen: "player")
         let lyrics = app.buttons["nativePlayerLyrics"]
-        XCTAssertTrue(lyrics.waitForExistence(timeout: 10))
-        if !lyrics.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        XCTAssertTrue(app.buttons["nativePlayerToggle"].waitForExistence(timeout: 15))
+        if !lyrics.isHittable { app.scrollViews["nowPlayingScroll"].swipeUp() }
+        XCTAssertTrue(lyrics.waitForExistence(timeout: 10) && lyrics.isHittable)
         lyrics.tap()
         XCTAssertTrue(app.buttons["lyric-line-2"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["nativePlayerToggle"].exists)
@@ -181,8 +194,11 @@ final class NativeInterfaceTests: XCTestCase {
         let tab = app.tabBars.buttons[title]
         XCTAssertTrue(tab.waitForExistence(timeout: 10))
         XCTAssertTrue(tab.isHittable, "The mini player must not cover the \(title) tab")
+        let mini = app.buttons["miniPlayerPlayPause"]
+        XCTAssertTrue(mini.waitForExistence(timeout: 4))
+        XCTAssertLessThanOrEqual(mini.frame.maxY, tab.frame.minY, "Mini controls must be above the tab")
         tab.tap()
-        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: tab)
+        let selected = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in tab.isSelected }, object: tab)
         XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed, "Tapping \(title) must select that tab")
         XCTAssertFalse(app.buttons["nativePlayerToggle"].exists, "Tab navigation must not open the player sheet")
     }
