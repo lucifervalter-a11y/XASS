@@ -87,7 +87,13 @@ def check(executable):
                 return GLib.SOURCE_REMOVE
 
         GLib.timeout_add(100, inspect)
-        code = probe["main"]()
+        # Gtk.Application.run(None) consumes sys.argv. The .deb path is an
+        # argument of this test, not a document to open in the application.
+        original_args, sys.argv = sys.argv, [str(executable)]
+        try:
+            code = probe["main"]()
+        finally:
+            sys.argv = original_args
         assert code == 0 and results == ["started", "finished"], results
         print("OK: Linux Studio, status consent, audio controls, two local files, next and end")
 

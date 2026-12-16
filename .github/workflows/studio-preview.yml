@@ -7,6 +7,7 @@ on:
       - 'status_agents/android/**'
       - 'status_agents/linux/**'
       - 'status_agents/tests/test_linux_studio.py'
+      - 'status_agents/tests/build_diagnostics.py'
 permissions:
   contents: read
 concurrency:
@@ -32,8 +33,12 @@ jobs:
           dpkg-deb --extract artifacts/xass-studio_0.22.0_all.deb artifacts/primary
           cmp status_agents/linux/xass_studio.py artifacts/primary/usr/bin/xass-studio
       - name: Check window, playback and queue completion on a disposable display
+        shell: bash
         run: |
-          timeout 50s xvfb-run -a /usr/bin/python3 -I -B status_agents/linux/checks/gtk_smoke.py artifacts/primary/usr/bin/xass-studio
+          timeout 50s xvfb-run -a /usr/bin/python3 -I -B status_agents/linux/checks/gtk_smoke.py artifacts/primary/usr/bin/xass-studio 2>&1 | tee "$RUNNER_TEMP/gtk.log" || {
+            /usr/bin/python3 -I -B status_agents/tests/build_diagnostics.py "$RUNNER_TEMP/gtk.log"
+            exit 1
+          }
   android:
     if: github.repository == 'lucifervalter-a11y/XASS' && github.event.repository.private == false
     runs-on: ubuntu-24.04
@@ -46,7 +51,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '9.1.0'
           cache-disabled: true
@@ -56,11 +61,26 @@ jobs:
           mkdir -p build/session-check
           javac -encoding UTF-8 --release 8 -d build/session-check src/main/java/org/xass/status/AgentSession.java checks/SessionCheck.java
           java -cp build/session-check org.xass.status.SessionCheck
-      - name: Test screens on Android 10 and 15 and compile distribution
+      - name: Verify the Android SDK on the runner
         working-directory: status_agents/android
         run: |
           test -f "$ANDROID_HOME/platforms/android-35/android.jar"
           test -x "$ANDROID_HOME/build-tools/36.0.0/aapt2"
-          gradle --no-daemon -Pandroid.builder.sdkDownload=false -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2 testDebugUnitTest assembleRelease
+      - name: Test screens on Android 10 and 15
+        shell: bash
+        working-directory: status_agents/android
+        run: |
+          gradle --no-daemon -Pandroid.builder.sdkDownload=false testDebugUnitTest 2>&1 | tee "$RUNNER_TEMP/gradle.log" || {
+            python3 -I -B ../tests/build_diagnostics.py "$RUNNER_TEMP/gradle.log"
+            exit 1
+          }
+      - name: Assemble unsigned Android application
+        shell: bash
+        working-directory: status_agents/android
+        run: |
+          gradle --no-daemon -Pandroid.builder.sdkDownload=false assembleRelease 2>&1 | tee "$RUNNER_TEMP/assemble.log" || {
+            python3 -I -B ../tests/build_diagnostics.py "$RUNNER_TEMP/assemble.log"
+            exit 1
+          }
           packages=(build/outputs/apk/release/*-release-unsigned.apk)
           test "${#packages[@]}" = 1 && test -s "${packages[0]}"
