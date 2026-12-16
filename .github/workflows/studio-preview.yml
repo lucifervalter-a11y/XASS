@@ -1,0 +1,66 @@
+name: Check XASS Studio preview clients
+on:
+  push:
+    branches: ['preview/xass-0.22.0']
+    paths:
+      - '.github/workflows/studio-preview.yml'
+      - 'status_agents/android/**'
+      - 'status_agents/linux/**'
+      - 'status_agents/tests/test_linux_studio.py'
+permissions:
+  contents: read
+concurrency:
+  group: xass-studio-preview
+  cancel-in-progress: true
+jobs:
+  linux:
+    if: github.repository == 'lucifervalter-a11y/XASS' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install GTK test runtimes on the temporary runner
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth python3-gi gir1.2-gtk-4.0 libgtk-4-media-gstreamer gir1.2-gstreamer-1.0 gstreamer1.0-plugins-good gstreamer1.0-plugins-base dbus-x11
+      - name: Package and extract without system installation
+        run: |
+          /usr/bin/python3 -I -B -m unittest discover -s status_agents/tests -p test_linux_studio.py
+          /usr/bin/python3 -I -B status_agents/linux/build_deb.py artifacts
+          dpkg-deb --extract artifacts/xass-studio_0.22.0_all.deb artifacts/primary
+          cmp status_agents/linux/xass_studio.py artifacts/primary/usr/bin/xass-studio
+      - name: Check window, playback and queue completion on a disposable display
+        run: |
+          timeout 50s xvfb-run -a /usr/bin/python3 -I -B status_agents/linux/checks/gtk_smoke.py artifacts/primary/usr/bin/xass-studio
+  android:
+    if: github.repository == 'lucifervalter-a11y/XASS' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.1.0'
+          cache-disabled: true
+      - name: Validate session without device or credentials
+        working-directory: status_agents/android
+        run: |
+          mkdir -p build/session-check
+          javac -encoding UTF-8 --release 8 -d build/session-check src/main/java/org/xass/status/AgentSession.java checks/SessionCheck.java
+          java -cp build/session-check org.xass.status.SessionCheck
+      - name: Test screens on Android 10 and 15 and compile distribution
+        working-directory: status_agents/android
+        run: |
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
+          test -x "$ANDROID_HOME/build-tools/36.0.0/aapt2"
+          gradle --no-daemon -Pandroid.builder.sdkDownload=false -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2 testDebugUnitTest assembleRelease
+          packages=(build/outputs/apk/release/*-release-unsigned.apk)
+          test "${#packages[@]}" = 1 && test -s "${packages[0]}"
