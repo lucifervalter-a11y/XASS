@@ -1,0 +1,110 @@
+name: Publish one XASS 0.22.0 beta
+on:
+  push:
+    branches: ['preview/xass-0.22.0']
+    paths: ['.github/workflows/beta-release.yml']
+permissions:
+  contents: read
+concurrency:
+  group: publish-xass-022-beta-1
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    if: github.repository == 'lucifervalter-a11y/XASS' && github.event.repository.private == false && github.ref == 'refs/heads/preview/xass-0.22.0' && github.event.head_commit.message == 'Build and publish XASS 0.22.0 beta 1 for five platforms'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Never replace a release, tag or previous draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' > "$RUNNER_TEMP/tags"
+          if grep -Fxq 'native-test-0.22.0-beta.1' "$RUNNER_TEMP/tags"; then exit 1; fi
+          gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/native-test-0.22.0-beta.1" --jq '.[].ref' > "$RUNNER_TEMP/refs"
+          if grep -Fxq 'refs/tags/native-test-0.22.0-beta.1' "$RUNNER_TEMP/refs"; then exit 1; fi
+
+  windows:
+    needs: guard
+    uses: ./.github/workflows/windows-channel-release.yml
+  apple:
+    needs: guard
+    uses: ./.github/workflows/apple-preview.yml
+  mobile_and_linux:
+    needs: guard
+    uses: ./.github/workflows/studio-preview.yml
+
+  prepare:
+    needs: [windows, apple, mobile_and_linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/assemble_beta.py
+            /docs/INSTALL-RU.md
+      - uses: actions/download-artifact@v6
+        with:
+          name: xass-native-channel-delivery-${{ github.run_id }}-${{ github.run_attempt }}
+          path: checked/windows
+      - uses: actions/download-artifact@v6
+        with:
+          name: XASS-0.22.0-apple-preview
+          path: checked/apple
+      - uses: actions/download-artifact@v6
+        with:
+          name: XASS-0.22.0-android-preview
+          path: checked/android
+      - uses: actions/download-artifact@v6
+        with:
+          name: XASS-0.22.0-linux-preview
+          path: checked/linux
+      - name: Check platform packages, version, revision, digests and Windows rollback results
+        run: python3 -I scripts/assemble_beta.py checked bundle "$GITHUB_SHA" docs/INSTALL-RU.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: checked-xass-beta-${{ github.sha }}
+          path: bundle/
+          retention-days: 7
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    needs: prepare
+    if: github.repository == 'lucifervalter-a11y/XASS' && github.ref == 'refs/heads/preview/xass-0.22.0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: checked-xass-beta-${{ github.sha }}
+          path: release
+      - name: Publish only verified public beta assets, never latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: native-test-0.22.0-beta.1
+        working-directory: release
+        run: |
+          set -euo pipefail
+          files=(XASS-Native-Test-Setup.exe XASS-Native-Test-Setup.exe.sha256 XASS-Native-Test-Setup.json native-test-update.json XASS-0.22.0-unsigned.ipa XASS-0.22.0-local-macOS.zip XASS-Android-0.22.0-preview.apk xass-studio_0.22.0_all.deb INSTALL-RU.md SHA256SUMS)
+          for asset in "${files[@]}"; do test -f "$asset" && test ! -L "$asset" && test -s "$asset" || exit 1; done
+          sha256sum --strict -c SHA256SUMS
+          sha256sum "${files[@]}" | LC_ALL=C sort > "$RUNNER_TEMP/local"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/preview%2Fxass-0.22.0" --jq .commit.sha)" = "$GITHUB_SHA"
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --draft \
+            --title "XASS 0.22.0 · Бета 1 — Windows, iOS, Android, macOS и Linux" \
+            --notes-file INSTALL-RU.md "${files[@]}"
+          id="$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json databaseId --jq '.databaseId')"
+          endpoint="repos/$GITHUB_REPOSITORY/releases/$id"
+          gh api "$endpoint" | jq -e --arg rev "$GITHUB_SHA" --arg tag "$TAG" \
+            '.draft and .prerelease and .tag_name==$tag and .target_commitish==$rev and (.assets|length)==10 and all(.assets[]; .state=="uploaded" and .size>0)' >/dev/null
+          gh api "$endpoint" | jq -r '.assets[] | ((.digest|ltrimstr("sha256:")) + "  " + .name)' | LC_ALL=C sort > "$RUNNER_TEMP/remote"
+          diff -u "$RUNNER_TEMP/local" "$RUNNER_TEMP/remote"
+          gh api -X PATCH "$endpoint" -F draft=false -F prerelease=true -f make_latest=false \
+            | jq -e '.draft==false and .prerelease and (.assets|length)==10'
