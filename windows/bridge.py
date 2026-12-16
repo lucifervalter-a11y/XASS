@@ -24,6 +24,16 @@ DEVICE_STATES = frozenset({"online", "connecting", "offline", "error", "stale"})
 PLAYER_STATES = frozenset({"idle", "loading", "stopping", "playing", "paused", "stopped", "ended", "error", "offline"})
 
 
+class PairingRequired(ValueError):
+    """Local pairing is absent or the configured XASS server rejected this key."""
+
+
+def check_music_response(response) -> None:
+    if response.status_code in (401, 403):
+        raise PairingRequired("Pair the computer again")
+    response.raise_for_status()
+
+
 def label(value: Any, fallback: str = "") -> str:
     return value[:240] if isinstance(value, str) and value else fallback
 
@@ -143,7 +153,7 @@ class AgentAdapter:
         config = self.config()
         key = config.get("api_key", "")
         if not isinstance(key, str) or not key.startswith("ag_"):
-            raise ValueError("Pair this PC in the existing XASS application first")
+            raise PairingRequired("Pair this PC in the existing XASS application first")
         base = self.secure_url(str(config.get("server_url") or ""),
                                allow_insecure_http=config.get("allow_insecure_http") is True).rstrip("/")
         with self.http(base, timeout=10, trust_env=bool(config.get("trust_env_proxy", False)),
@@ -152,11 +162,11 @@ class AgentAdapter:
             if action == "play":
                 response = client.post(f"{base}/agent/music/library/{track_id}/play", headers=headers,
                                        json={"output_id": "default", "volume": round(volume)})
-                response.raise_for_status()
+                check_music_response(response)
                 return {"accepted": True}
             response = client.get(base + "/agent/music/library", headers=headers,
                                   params={"limit": 100, "offset": offset, "q": str(request.get("query") or "").strip()[:120]})
-            response.raise_for_status()
+            check_music_response(response)
             if len(response.content) > MAX_RESPONSE:
                 raise ValueError("Catalog too large")
             body = response.json()
@@ -204,6 +214,9 @@ def main() -> None:
             else:
                 result = AgentAdapter(args.source, args.data).request(request["action"], request)
         response = {"ok": True, "result": result}
+    except PairingRequired:
+        # Fixed code only. Never expose a URL, response body or exception text.
+        response = {"ok": False, "code": "pairing_required", "error": "Подключите этот компьютер к XASS."}
     except Exception:
         # No exception text, URLs, headers, tokens, server bodies or traceback.
         response = {"ok": False, "error": "Не удалось выполнить действие. Проверьте папки, привязку, агент и сеть."}

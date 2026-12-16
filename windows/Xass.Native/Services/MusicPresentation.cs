@@ -1,5 +1,26 @@
 namespace Xass.Native.Services;
 
+// Measured content area, after the navigation pane, header and alerts.
+// The virtualised catalogue must always have a finite, non-zero viewport.
+public readonly record struct MusicViewport(bool Split, bool InlineControls, bool Short,
+    bool ShowHero, double Cover, double FrameInset)
+{
+    public static MusicViewport Measure(double width, double height)
+    {
+        bool split = width >= 700 && height >= 350;
+        bool inline = width >= 510;
+        bool compact = height < 530 || width < 450;
+        bool showHero = split || height >= (inline ? 405 : 460);
+        double cover = split
+            ? Math.Clamp(Math.Min(width * .29, height - 255), 84, 340)
+            : Math.Clamp(Math.Min(width * .18, height - 392), 48, 108);
+        return new(split, inline, compact, showHero, Math.Floor(cover), split && !compact ? 30 : 8);
+    }
+
+    public static bool PreferCatalog(bool userChoseSource, int localCount, int serverCount, string query)
+        => !userChoseSource && localCount == 0 && serverCount > 0 && string.IsNullOrEmpty(query);
+}
+
 public sealed record CoverPalette(uint Primary, uint Secondary)
 {
     public static CoverPalette? FromBgra(byte[] pixels)

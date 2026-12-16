@@ -35,13 +35,20 @@ def health_check() -> dict:
     local_model_environment()
     for module in HEALTH_IMPORTS:
         importlib.import_module(module)
+    # Creating the context also exercises any trust-policy data required
+    # by the specific Python distribution. Importing ssl alone cannot do it.
+    import certifi
+    import ssl
+    tls = ssl.create_default_context(cafile=certifi.where())
+    if not tls.check_hostname or tls.verify_mode != ssl.CERT_REQUIRED or not tls.get_ca_certs():
+        raise RuntimeError("Bundled TLS verification unavailable")
     for module in ROLES.values():
         # Check code is present without importing an agent, model, microphone or config.
         if importlib.util.find_spec(module) is None:
             raise RuntimeError("Missing companion role")
     return {"ok": True, "frozen": bool(getattr(sys, "frozen", False)),
             "python": ".".join(map(str, sys.version_info[:3])),
-            "roles": sorted(ROLES), "whisper_model_bundled": False}
+            "roles": sorted(ROLES), "tls_verified_context": True, "whisper_model_bundled": False}
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -118,7 +118,7 @@ public sealed partial class MainWindow
                     Notice.IsOpen = true;
                     Notice.Severity = InfoBarSeverity.Warning;
                     Notice.Title = "XASS Native Test";
-                    Notice.Message = "Isolated test mode: background agent and updater are disabled.";
+                    Notice.Message = "Изолированный профиль: фоновый агент и обновления отключены.";
                     await RefreshDesktopAsync();
                     return;
                 }
@@ -337,6 +337,7 @@ public sealed partial class MainWindow
             { pairingStatus.Text = "Подключение отменено. Можно ввести данные вручную или импортировать новый файл."; return; }
             paired = true;
             pairCode.Password = "";
+            ResetCatalogBinding(false);
             pairServer.Text = DValue(result.Value, "server"); pairName.Text = DValue(result.Value, "name", Environment.MachineName);
             pairingStatus.Text = "Компьютер подключён. Персональный ключ сохранён зашифрованно.";
             // A completed claim can win a cancellation race. Keep its success, but
@@ -396,10 +397,14 @@ public sealed partial class MainWindow
         string greeting = DateTime.Now.Hour < 6 ? "Доброй ночи" : DateTime.Now.Hour < 12 ? "Доброе утро" : DateTime.Now.Hour < 18 ? "Добрый день" : "Добрый вечер";
         desktopGreeting.Text = greeting + (string.IsNullOrWhiteSpace(DValue(result, "owner_name")) ? "!" : ", " + DValue(result, "owner_name") + "!"); desktopGreeting.FontSize = 24;
         string latency = DValue(result, "latency_ms"), age = DValue(result, "age");
-        desktopSummary.Text = string.Join("   ·   ", new[] { DValue(result, "server"),
-            age.Length > 0 ? $"Ответ {age} с назад" : "Нет ответа",
-            latency.Length > 0 ? $"Задержка {latency} мс" : "", "Агент " + DValue(result, "version", "—") }
-            .Where(s => s.Length > 0)) + "\n" + DValue(result, "detail");
+        string host = DValue(result, "server"), version = DValue(result, "version");
+        desktopSummary.Text = string.IsNullOrWhiteSpace(host) || host == "[invalid-url]"
+            ? "Сервер не настроен. Откройте «Подключение», чтобы привязать этот компьютер."
+            : string.Join("   ·   ", new[] { host,
+                age.Length > 0 ? $"Ответ {age} с назад" : "Нет ответа",
+                age.Length > 0 && latency.Length > 0 ? $"Задержка {latency} мс" : "",
+                version.Length > 0 ? "Агент " + version : "" }
+                .Where(s => s.Length > 0)) + "\n" + DValue(result, "detail");
         if (desktopPage is "overview" or "device")
         {
             var m = await DesktopRequestAsync("desktop_metrics");

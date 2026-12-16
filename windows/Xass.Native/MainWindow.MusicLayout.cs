@@ -11,24 +11,23 @@ using Xass.Native.Services;
 
 namespace Xass.Native;
 
-/// <summary>Original XASS signal-deck design: restrained orbital geometry, acid mint signal,
-/// and an ink/violet atmosphere. Artwork and transport remain real, accessible controls.</summary>
+/// <summary>Adaptive library, cover, lyrics and transport for the desktop player.</summary>
 public sealed partial class MainWindow
 {
-        private readonly Grid musicWorkspace = new() { ColumnSpacing = 20, RowSpacing = 16 };
+    private readonly Grid musicWorkspace = new() { ColumnSpacing = 20, RowSpacing = 16 };
     private readonly Grid musicHero = new() { ColumnSpacing = 22, RowSpacing = 12 };
     private readonly Grid musicTransport = new() { ColumnSpacing = 16, RowSpacing = 4 };
     private readonly Border musicTransportCard = new() { Background = new SolidColorBrush(ToColor(0xE6191A22)), BorderBrush = new SolidColorBrush(ToColor(0x713B3E49)), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(20), Padding = new Thickness(18,10,18,10) };
     private readonly Border musicArtFrame = new() { CornerRadius = new CornerRadius(18), HorizontalAlignment = HorizontalAlignment.Center, BorderThickness = new Thickness(1) };
     private readonly TextBlock musicArtist = new() { FontSize = 16, TextWrapping = TextWrapping.Wrap, Opacity = 0.82 };
-    private readonly TextBlock musicKicker = new() { Text = "СИГНАЛ · СЕЙЧАС", FontSize = 10, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, CharacterSpacing = 190 };
+    private readonly TextBlock musicKicker = new() { Text = "СЕЙЧАС ИГРАЕТ", FontSize = 10, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, CharacterSpacing = 190 };
     private readonly TextBlock musicElapsed = new() { Text = "0:00", FontSize = 11, Opacity = 0.76 };
     private readonly TextBlock musicDuration = new() { Text = "0:00", FontSize = 11, Opacity = 0.76, HorizontalAlignment = HorizontalAlignment.Right };
-    private readonly TextBlock musicQueueEmpty = new() { Text = "В локальном контуре пока нет файлов. Добавьте музыку или переключитесь на серверную библиотеку.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(12,24,12,0) };
-    private readonly TextBlock musicCatalogEmpty = new() { Text = "Ожидание библиотеки…", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(12,24,12,0) };
+    private readonly TextBlock musicQueueEmpty = new() { Text = "Нажмите «Добавить» или выберите «Сервер».", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(8,8,8,0) };
+    private readonly TextBlock musicCatalogEmpty = new() { Text = "Ожидание библиотеки…", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(8,8,8,0) };
     private readonly ProgressRing musicLoading = new() { Width = 16, Height = 16, IsActive = false, Visibility = Visibility.Collapsed };
     private readonly ListView musicHistoryList = new() { DisplayMemberPath = "Display", SelectionMode = ListViewSelectionMode.None };
-    private readonly TextBlock musicHistoryEmpty = new() { Text = "После первого прослушивания здесь появится история этого сеанса.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(12,24,12,0) };
+    private readonly TextBlock musicHistoryEmpty = new() { Text = "После первого прослушивания здесь появится история этого сеанса.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(8,8,8,0) };
     private readonly MusicSessionHistory musicHistory = new();
     private readonly Pivot musicSections = new() { SelectedIndex = 0 };
     private readonly ComboBox musicSource = new() { HorizontalAlignment = HorizontalAlignment.Stretch, SelectedIndex = 0 };
@@ -37,7 +36,9 @@ public sealed partial class MainWindow
     private readonly ToggleButton musicFollow = new() { Content = "Автоследование", IsChecked = true, IsEnabled = false };
     private readonly LinearGradientBrush musicBackdrop = new() { StartPoint = new Point(0,0), EndPoint = new Point(1,1) };
     private CoverPalette? coverPalette;
-    private bool musicWide;
+    private readonly ScrollViewer musicViewport = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto };
+    private FrameworkElement musicCaption = null!, musicRule = null!, musicNow = null!;
+    private bool musicSourceChosen;
     private bool musicLyricRevealPending;
     private StackPanel musicLabels = null!;
     private Border musicDetails = null!;
@@ -47,7 +48,7 @@ public sealed partial class MainWindow
     private StackPanel musicTransportButtons = null!;
     private StackPanel musicTransportControls = null!;
     private Grid musicArtworkStage = null!;
-    private Ellipse musicArtworkAura = null!, musicOuterOrbit = null!, musicInnerOrbit = null!;
+    private Ellipse musicArtworkAura = null!;
     private TextBlock? musicBrandTitle, musicBrandSubtitle;
 
     private Button MusicIcon(string glyph, string label, string id, RoutedEventHandler click, bool primary = false)
@@ -61,48 +62,48 @@ public sealed partial class MainWindow
         var grid = new Grid { RowSpacing = 9 }; foreach (var row in rows) grid.RowDefinitions.Add(new RowDefinition { Height = row }); return grid;
     }
     private static TextBlock MusicEyebrow(string text) => new() { Text = text, FontSize = 10, CharacterSpacing = 150,
-        FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = new SolidColorBrush(ToColor(0xFFB9FF65)) };
+        FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = new SolidColorBrush(ToColor(0xFFFF8FAB)) };
     private static Border MusicPanel(UIElement child, double radius = 18) => new() { Child = child, CornerRadius = new CornerRadius(radius),
         Background = new SolidColorBrush(ToColor(0xD9191A22)), BorderBrush = new SolidColorBrush(ToColor(0x713B3E49)),
         BorderThickness = new Thickness(1), Padding = new Thickness(16) };
     private void BuildMusicWorkspace()
     {
-        MusicPage.Children.Clear(); MusicPage.RowDefinitions.Clear();
+        MusicPage.Children.Clear(); MusicPage.RowDefinitions.Clear(); MusicPage.RowSpacing = 0;
         MusicPage.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         MusicPage.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        MusicPage.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        var atmosphere = new Border { Background=musicBackdrop }; Grid.SetRowSpan(atmosphere,3); MusicPage.Children.Add(atmosphere);
+        var atmosphere = new Border { Background=musicBackdrop }; Grid.SetRowSpan(atmosphere,2); MusicPage.Children.Add(atmosphere);
         var headerGrid = new Grid { Margin = new Thickness(20,12,20,0), ColumnSpacing = 18, RequestedTheme = ElementTheme.Dark };
         musicHeaderGrid = headerGrid; headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1,GridUnitType.Star) });
         headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var mark = new Grid { Width = 38, Height = 38, VerticalAlignment = VerticalAlignment.Center };
-        mark.Children.Add(new Ellipse { Stroke = new SolidColorBrush(ToColor(0xFFB9FF65)), StrokeThickness = 1.3, Margin = new Thickness(2) });
-        mark.Children.Add(new Ellipse { Stroke = new SolidColorBrush(ToColor(0xFFB9FF65)), StrokeThickness = 1, Margin = new Thickness(8,0,8,0), Opacity = .55 });
-        mark.Children.Add(new Ellipse { Fill = new SolidColorBrush(ToColor(0xFFB9FF65)), Width = 5, Height = 5 });
+        mark.Children.Add(new Ellipse { Stroke = new SolidColorBrush(ToColor(0xFFFF8FAB)), StrokeThickness = 1.3, Margin = new Thickness(2) });
+        mark.Children.Add(new Ellipse { Stroke = new SolidColorBrush(ToColor(0xFFFF8FAB)), StrokeThickness = 1, Margin = new Thickness(8,0,8,0), Opacity = .55 });
+        mark.Children.Add(new Ellipse { Fill = new SolidColorBrush(ToColor(0xFFFF8FAB)), Width = 5, Height = 5 });
         AutomationProperties.SetName(mark,"XASS · аудиоконтур"); headerGrid.Children.Add(mark);
         var masthead = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12,0,0,0) };
-        Grid.SetColumn(masthead,1); var title = MusicEyebrow("XASS  /  AUDIO SYSTEM"); masthead.Children.Add(title); musicBrandTitle = title;
-        var subtitle = new TextBlock { Text = "Локальная и серверная библиотека · единый плеер", FontSize = 11, Foreground = new SolidColorBrush(ToColor(0xFFAAAAB7)) };
+        Grid.SetColumn(masthead,1); var title = new TextBlock { Text = "Музыка", FontSize = 23, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold }; masthead.Children.Add(title); musicBrandTitle = title;
+        var subtitle = new TextBlock { Text = "На компьютере и в XASS", TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 12, Foreground = new SolidColorBrush(ToColor(0xFFAAAAB7)) };
         masthead.Children.Add(subtitle); musicBrandSubtitle = subtitle; headerGrid.Children.Add(masthead);
         var header = new Controls.FlowPanel { VerticalSpacing = 7, HorizontalSpacing = 7, VerticalAlignment = VerticalAlignment.Center };
         musicOpen = MusicButton("＋  Добавить", PickDesktopMusic); AutomationProperties.SetAutomationId(musicOpen,"MusicOpenFiles"); header.Children.Add(musicOpen);
-        var discord = MusicButton("Связь", (_, _) => { }); AutomationProperties.SetAutomationId(discord,"MusicDiscordSettings");
+        var discord = MusicButton("Discord", (_, _) => { }); AutomationProperties.SetAutomationId(discord,"MusicDiscordSettings");
         discord.Flyout = new Flyout { Content = BuildDiscordPresenceControl(), Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft }; header.Children.Add(discord);
         Grid.SetColumn(header,2); headerGrid.Children.Add(header); Grid.SetRow(headerGrid,0); MusicPage.Children.Add(headerGrid);
 
         musicWorkspace.Margin = new Thickness(20,14,20,10); musicWorkspace.RequestedTheme = ElementTheme.Dark;
         for (int i=0;i<3;i++) musicWorkspace.RowDefinitions.Add(new RowDefinition());
         musicWorkspace.ColumnDefinitions.Add(new ColumnDefinition()); musicWorkspace.ColumnDefinitions.Add(new ColumnDefinition());
-        Grid.SetRow(musicWorkspace,1); MusicPage.Children.Add(musicWorkspace);
+        musicViewport.Content = musicWorkspace;
+        Grid.SetRow(musicViewport, 1); MusicPage.Children.Add(musicViewport);
 
         var libraryPanel = musicLibraryPane = new Grid { RowSpacing = 10 };
         libraryPanel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); libraryPanel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1,GridUnitType.Star) });
         var libraryTop = new Grid { ColumnSpacing = 10 }; libraryTop.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1,GridUnitType.Star) }); libraryTop.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var libraryHeading = new StackPanel { Spacing = 3 }; libraryHeading.Children.Add(MusicEyebrow("01  /  ИСТОЧНИКИ"));
-        libraryHeading.Children.Add(new TextBlock { Text = "Музыкальная карта", FontSize = 21, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold }); libraryTop.Children.Add(libraryHeading);
-        musicSource.Items.Add(new ComboBoxItem { Content = "МОИ ФАЙЛЫ" }); musicSource.Items.Add(new ComboBoxItem { Content = "СЕРВЕР" }); musicSource.SelectedIndex=0;
-        musicSource.MinWidth=128; musicSource.FontSize=10; AutomationProperties.SetName(musicSource,"Источник очереди"); AutomationProperties.SetAutomationId(musicSource,"MusicQueueSource");
+        var libraryHeading = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        libraryHeading.Children.Add(new TextBlock { Text = "Медиатека", FontSize = 18, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold }); libraryTop.Children.Add(libraryHeading);
+        musicSource.Items.Add(new ComboBoxItem { Content = "Мои файлы" }); musicSource.Items.Add(new ComboBoxItem { Content = "Сервер" }); musicSource.SelectedIndex=0;
+        musicSource.MinWidth=128; musicSource.FontSize=14; AutomationProperties.SetName(musicSource,"Источник очереди"); AutomationProperties.SetAutomationId(musicSource,"MusicQueueSource");
         Grid.SetColumn(musicSource,1); libraryTop.Children.Add(musicSource); libraryPanel.Children.Add(libraryTop);
         BuildMusicSections();
         musicDetails = MusicPanel(musicSections); musicDetails.Padding = new Thickness(10,6,10,10);
@@ -117,9 +118,7 @@ public sealed partial class MainWindow
         var aura = musicArtworkAura = new Ellipse { Width=260, Height=260, HorizontalAlignment=HorizontalAlignment.Center, VerticalAlignment=VerticalAlignment.Center,
             Fill=new RadialGradientBrush { GradientStops = { new GradientStop { Color=ToColor(0x4C974BFA), Offset=0 }, new GradientStop { Color=ToColor(0x007C4DDB), Offset=1 } } } };
         artStage.Children.Add(aura);
-        var orbit1 = musicOuterOrbit = new Ellipse { Width=224, Height=224, HorizontalAlignment=HorizontalAlignment.Center, VerticalAlignment=VerticalAlignment.Center, Stroke=new SolidColorBrush(ToColor(0x47B9FF65)), StrokeThickness=1 };
-        var orbit2 = musicInnerOrbit = new Ellipse { Width=198, Height=198, HorizontalAlignment=HorizontalAlignment.Center, VerticalAlignment=VerticalAlignment.Center, Stroke=new SolidColorBrush(ToColor(0x387D83A1)), StrokeThickness=1, StrokeDashArray=new DoubleCollection { 2,4 } };
-        artStage.Children.Add(orbit1); artStage.Children.Add(orbit2);
+        aura.Opacity = .12;
         var art = new Grid { HorizontalAlignment=HorizontalAlignment.Stretch, VerticalAlignment=VerticalAlignment.Stretch };
         art.Children.Add(new Border { Background=new SolidColorBrush(ToColor(0xFF252632)), CornerRadius=new CornerRadius(14) });
         art.Children.Add(new FontIcon { Glyph="\uE8D6", FontSize=38, HorizontalAlignment=HorizontalAlignment.Center, VerticalAlignment=VerticalAlignment.Center, Foreground=new SolidColorBrush(ToColor(0xFFA4A5B5)) });
@@ -129,24 +128,22 @@ public sealed partial class MainWindow
         Grid.SetColumnSpan(artStage,2); musicHero.Children.Add(artStage); AutomationProperties.SetName(musicArtFrame,"Обложка текущего трека");
 
         musicLabels=new StackPanel { Spacing=11, VerticalAlignment=VerticalAlignment.Center, Margin=new Thickness(8,4,6,4) };
-        var index = new Controls.FlowPanel { VerticalSpacing=6, HorizontalSpacing=6 }; index.Children.Add(musicLoading); index.Children.Add(musicKicker); musicLabels.Children.Add(index);
+        var index = new Controls.FlowPanel { VerticalSpacing=6, HorizontalSpacing=6 }; index.Children.Add(musicLoading); index.Children.Add(musicKicker); musicNow = index; musicLabels.Children.Add(index);
         musicTitle.FontSize=27; musicTitle.FontWeight=Microsoft.UI.Text.FontWeights.SemiBold; musicTitle.MaxLines=3; musicTitle.TextWrapping=TextWrapping.Wrap; musicTitle.TextTrimming=TextTrimming.CharacterEllipsis;
         musicLabels.Children.Add(musicTitle); musicArtist.FontSize=15; musicLabels.Children.Add(musicArtist);
-        musicLabels.Children.Add(new Border { Height=1, Background=new SolidColorBrush(ToColor(0x536A6B77)), Margin=new Thickness(0,2,18,2) });
-        var station = new Controls.FlowPanel { VerticalSpacing=5, HorizontalSpacing=7 }; station.Children.Add(new Ellipse { Width=6, Height=6, Fill=new SolidColorBrush(ToColor(0xFFB9FF65)), VerticalAlignment=VerticalAlignment.Center });
+        musicLabels.Children.Add(musicRule = new Border { Height=1, Background=new SolidColorBrush(ToColor(0x536A6B77)), Margin=new Thickness(0,2,18,2) });
+        var station = new Controls.FlowPanel { VerticalSpacing=5, HorizontalSpacing=7 }; station.Children.Add(new Ellipse { Width=6, Height=6, Fill=new SolidColorBrush(ToColor(0xFFFF8FAB)), VerticalAlignment=VerticalAlignment.Center });
         musicStatus.FontSize=11; musicStatus.Foreground=new SolidColorBrush(ToColor(0xFFC4C3CF)); station.Children.Add(musicStatus); musicLabels.Children.Add(station); musicLabels.Children.Add(musicError);
         Grid.SetColumn(musicLabels,1); musicHero.Children.Add(musicLabels);
-        var signature = new Grid { ColumnSpacing=8, Margin=new Thickness(2,4,2,0) }; signature.ColumnDefinitions.Add(new ColumnDefinition()); signature.ColumnDefinitions.Add(new ColumnDefinition { Width=GridLength.Auto });
-        signature.Children.Add(MusicEyebrow("XASS · ПЛЕЕР")); var decor = new TextBlock { Text="LOCAL / SERVER", FontSize=9, CharacterSpacing=90, Foreground=new SolidColorBrush(ToColor(0xFFB9FF65)), Opacity=.85 };
-        Grid.SetColumn(decor,1); signature.Children.Add(decor); Grid.SetRow(signature,2); Grid.SetColumnSpan(signature,2); musicHero.Children.Add(signature);
+        musicArtist.MaxLines = 1; musicArtist.TextTrimming = TextTrimming.CharacterEllipsis;
         AutomationProperties.SetAutomationId(musicTitle,"MusicTitle"); AutomationProperties.SetAutomationId(musicStatus,"MusicStatus");
         AutomationProperties.SetAutomationId(musicElapsed,"MusicElapsed"); AutomationProperties.SetAutomationId(musicDuration,"MusicDuration");
         AutomationProperties.SetLiveSetting(musicError,Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         Grid.SetColumn(musicHero,1); musicWorkspace.Children.Add(musicHero);
 
         BuildMusicTransport(); Grid.SetRow(musicTransportCard,2); Grid.SetColumnSpan(musicTransportCard,2); musicWorkspace.Children.Add(musicTransportCard);
-        musicWorkspace.SizeChanged += (_, e) => UpdateMusicLayout(e.NewSize);
-        musicTransport.SizeChanged += (_, _) => UpdateMusicLayout(new Size(musicWorkspace.ActualWidth,musicWorkspace.ActualHeight));
+        musicViewport.SizeChanged += (_, e) => UpdateMusicLayout(e.NewSize);
+        UpdateMusicLayout(new Size(780, 450));
         RootGrid.ActualThemeChanged += (_, _) => UpdateMusicBackdrop(); UpdateMusicBackdrop();
     }
 
@@ -156,11 +153,13 @@ public sealed partial class MainWindow
         musicTransport.ColumnDefinitions.Add(new ColumnDefinition { Width=new GridLength(1,GridUnitType.Star) });
         musicTransport.ColumnDefinitions.Add(new ColumnDefinition { Width=GridLength.Auto });
         var timeline = musicTransportTimeline = new Grid { RowSpacing=1 }; timeline.RowDefinitions.Add(new RowDefinition { Height=GridLength.Auto }); timeline.RowDefinitions.Add(new RowDefinition { Height=GridLength.Auto });
-        var label=MusicEyebrow("02  /  ТРАНСПОРТ · ЭФИР"); timeline.Children.Add(label);
-        musicSeek.Margin=new Thickness(0,-3,0,-3); Grid.SetRow(musicSeek,1); AutomationProperties.SetAutomationId(musicSeek,"MusicSeek"); AutomationProperties.SetName(musicSeek,"Позиция трека в секундах"); timeline.Children.Add(musicSeek);
+        musicTransport.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        musicTransport.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        timeline.VerticalAlignment = VerticalAlignment.Center;
+        musicSeek.Margin=new Thickness(0,-3,0,-3); AutomationProperties.SetAutomationId(musicSeek,"MusicSeek"); AutomationProperties.SetName(musicSeek,"Позиция трека в секундах"); timeline.Children.Add(musicSeek);
         Grid.SetColumn(timeline,0); musicTransport.Children.Add(timeline);
         var controls = musicTransportControls = new StackPanel { Spacing=5, VerticalAlignment=VerticalAlignment.Center, HorizontalAlignment=HorizontalAlignment.Center };
-        var clocks = new Grid { ColumnSpacing=4 }; clocks.ColumnDefinitions.Add(new ColumnDefinition()); clocks.ColumnDefinitions.Add(new ColumnDefinition()); clocks.Children.Add(musicElapsed); Grid.SetColumn(musicDuration,1); clocks.Children.Add(musicDuration); controls.Children.Add(clocks);
+        var clocks = new Grid { ColumnSpacing=4 }; clocks.ColumnDefinitions.Add(new ColumnDefinition()); clocks.ColumnDefinitions.Add(new ColumnDefinition()); clocks.Children.Add(musicElapsed); Grid.SetColumn(musicDuration,1); clocks.Children.Add(musicDuration); Grid.SetRow(clocks,1); timeline.Children.Add(clocks);
         var buttons = musicTransportButtons = new StackPanel { Orientation=Orientation.Horizontal, Spacing=3, HorizontalAlignment=HorizontalAlignment.Center };
         musicPrevious=MusicIcon("\uE892","Предыдущий трек","MusicPrevious",async(_,_)=>await MusicActionAsync(new { action="previous" }));
         musicNext=MusicIcon("\uE893","Следующий трек","MusicNext",async(_,_)=>await MusicActionAsync(new { action="next" }));
@@ -173,8 +172,8 @@ public sealed partial class MainWindow
         Grid.SetColumn(controls,1); musicTransport.Children.Add(controls);
 
         musicVolume.Width=160; AutomationProperties.SetAutomationId(musicVolume,"MusicVolume");
-        musicVolume.Minimum=0; musicVolume.Maximum=100; musicVolume.Header="Выход · громкость";
-        var volumeContent=new StackPanel { Width=178, Spacing=4 }; volumeContent.Children.Add(MusicEyebrow("03  /  ВЫХОД")); volumeContent.Children.Add(musicVolume);
+        musicVolume.Minimum=0; musicVolume.Maximum=100; musicVolume.Header="Громкость плеера";
+        var volumeContent=new StackPanel { Width=178, Spacing=4 }; volumeContent.Children.Add(musicVolume);
         var volumeButton=MusicIcon("\uE767","Громкость","MusicVolumeMenu",(_,_)=>{ }); volumeButton.Width=36; volumeButton.Height=36;
         var applyVolume=MusicButton("Применить громкость",async(_,_)=>await CommitMusicVolumeAsync());
         volumeButton.Flyout=new Flyout { Content=new StackPanel { Width=220, Spacing=8, Children={ volumeContent, applyVolume } }, Placement=FlyoutPlacementMode.Top };
@@ -191,7 +190,7 @@ public sealed partial class MainWindow
         Grid.SetRow(queue,1);
         var queueBody=new Grid(); Grid.SetRow(queueBody,1); queue.Children.Add(queueBody);
         foreach(var view in new[]{musicLocalView,musicServerView}){view.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});view.RowDefinitions.Add(new RowDefinition{Height=star});view.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});queueBody.Children.Add(view);}
-        var localCaption=MusicEyebrow("ЛОКАЛЬНЫЙ КОНТУР · ДО 40 ФАЙЛОВ");localCaption.Margin=new Thickness(2,0,0,3);musicLocalView.Children.Add(localCaption);
+        var localCaption=MusicEyebrow("НА КОМПЬЮТЕРЕ · ДО 40 ФАЙЛОВ"); musicCaption = localCaption;localCaption.Margin=new Thickness(2,0,0,3);musicLocalView.Children.Add(localCaption);
         var localList=new Grid();localList.Children.Add(musicQueue);localList.Children.Add(musicQueueEmpty);Grid.SetRow(localList,1);musicLocalView.Children.Add(localList);
         musicLocalPlay=MusicButton("▶    Воспроизвести выбранное",async(_,_)=>await PlayLocalSelectionAsync());Grid.SetRow(musicLocalPlay,2);musicLocalView.Children.Add(musicLocalPlay);
         var search=new Grid{ColumnSpacing=8};search.ColumnDefinitions.Add(new ColumnDefinition{Width=star});search.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});search.Children.Add(musicSearch);
@@ -199,59 +198,90 @@ public sealed partial class MainWindow
         var catalog=new Grid();catalog.Children.Add(musicTracks);catalog.Children.Add(musicCatalogEmpty);Grid.SetRow(catalog,1);musicServerView.Children.Add(catalog);
         var paging=new Controls.FlowPanel();musicBackPage=MusicButton("‹",async(_,_)=>{if(musicPreviousOffsets.Count>0)await LoadDesktopCatalogAsync(musicPreviousOffsets.Peek(),musicQuery,"previous");});
         musicNextPage=MusicButton("›",async(_,_)=>{if(musicNextOffset is int next)await LoadDesktopCatalogAsync(next,musicQuery,"next");});
-        paging.Children.Add(musicBackPage);paging.Children.Add(musicNextPage);paging.Children.Add(musicCatalogCount);paging.Children.Add(MusicButton("▶  Включить",async(_,_)=>await PlayCatalogSelectionAsync()));Grid.SetRow(paging,2);musicServerView.Children.Add(paging);
+        musicCatalogPlay = MusicButton("▶  Включить",async(_,_)=>await PlayCatalogSelectionAsync());
+        musicConnect = MusicButton("Подключить ПК", (_,_) => SelectDesktopPage("connection"));
+        paging.Children.Add(musicBackPage); paging.Children.Add(musicNextPage);
+        paging.Children.Add(musicCatalogCount); paging.Children.Add(musicCatalogPlay); paging.Children.Add(musicConnect);
+        Grid.SetRow(paging,2); musicServerView.Children.Add(paging);
         musicSearch.KeyDown+=async(_,e)=>{if(e.Key==VirtualKey.Enter){e.Handled=true;await SearchDesktopMusicAsync();}};
         void SelectSource(){musicLocalView.Visibility=musicSource.SelectedIndex==0?Visibility.Visible:Visibility.Collapsed;musicServerView.Visibility=musicSource.SelectedIndex==1?Visibility.Visible:Visibility.Collapsed;UpdateDesktopMusicControls();}
-        musicSource.SelectionChanged+=(_,_)=>SelectSource();SelectSource();
+        musicSource.SelectionChanged+=(_,_)=>{ musicSourceChosen = true; SelectSource(); }; SelectSource();
         AutomationProperties.SetName(musicQueue,"Очередь локальных файлов");AutomationProperties.SetAutomationId(musicQueue,"MusicLocalQueue");
         AutomationProperties.SetName(musicTracks,"Библиотека сервера");AutomationProperties.SetAutomationId(musicTracks,"MusicServerLibrary");
         foreach(var list in new[]{musicQueue,musicTracks})list.ItemContainerStyle=MusicRowStyle();
         musicTracks.SelectionChanged+=(_,_)=>UpdateDesktopMusicControls();musicQueue.SelectionChanged+=(_,_)=>UpdateDesktopMusicControls();
         musicTracks.DoubleTapped+=async(_,_)=>await PlayCatalogSelectionAsync();musicQueue.DoubleTapped+=async(_,_)=>await PlayLocalSelectionAsync();
         musicTracks.KeyDown+=async(_,e)=>{if(e.Key==VirtualKey.Enter){e.Handled=true;await PlayCatalogSelectionAsync();}};musicQueue.KeyDown+=async(_,e)=>{if(e.Key==VirtualKey.Enter){e.Handled=true;await PlayLocalSelectionAsync();}};
-        musicSections.Items.Add(new PivotItem{Header="01   ОЧЕРЕДЬ",Content=queue});
-        var history=MusicRows(GridLength.Auto,star);history.Children.Add(MusicEyebrow("СЕАНС · ПОСЛЕДНИЕ 50 ТРЕКОВ"));
+        musicSections.Items.Add(new PivotItem{Header="Очередь",Content=queue});
+        var history=MusicRows(GridLength.Auto,star);history.Children.Add(MusicEyebrow("ПОСЛЕДНИЕ 50 ТРЕКОВ"));
         var historyBody=new Grid();historyBody.Children.Add(musicHistoryList);historyBody.Children.Add(musicHistoryEmpty);Grid.SetRow(historyBody,1);history.Children.Add(historyBody);
         musicHistoryList.ItemContainerStyle=MusicRowStyle();AutomationProperties.SetName(musicHistoryList,"История прослушивания этого запуска");AutomationProperties.SetAutomationId(musicHistoryList,"MusicHistory");
-        musicSections.Items.Add(new PivotItem{Header="02   ИСТОРИЯ",Content=history});
+        musicSections.Items.Add(new PivotItem{Header="История",Content=history});
         var lyrics=MusicRows(GridLength.Auto,star);var lyricTop=new Controls.FlowPanel();lyricTop.Children.Add(musicFollow);lyricTop.Children.Add(musicLyricStatus);lyrics.Children.Add(lyricTop);
         musicLyrics.MaxHeight=double.PositiveInfinity;musicLyrics.IsTabStop=true;
         musicLyrics.ItemTemplate=(DataTemplate)XamlReader.Load("<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'><TextBlock Text='{Binding Text}' TextWrapping='Wrap' FontSize='23' FontWeight='SemiBold' LineHeight='33' Margin='4,10'/></DataTemplate>");
         musicLyrics.ItemContainerStyle=MusicRowStyle();AutomationProperties.SetName(musicLyrics,"Текст песни; текущая строка выделена");AutomationProperties.SetAutomationId(musicLyrics,"MusicLyrics");musicLyrics.SizeChanged+=(_,_)=>QueueMusicLyricReveal();musicFollow.Checked+=(_,_)=>QueueMusicLyricReveal();musicSections.SelectionChanged+=(_,_)=>QueueMusicLyricReveal();
-        Grid.SetRow(musicLyrics,1);lyrics.Children.Add(musicLyrics);musicSections.Items.Add(new PivotItem{Header="03   ТЕКСТ",Content=lyrics});AutomationProperties.SetAutomationId(musicSections,"MusicSections");
+        Grid.SetRow(musicLyrics,1);lyrics.Children.Add(musicLyrics);musicSections.Items.Add(new PivotItem{Header="Текст",Content=lyrics});AutomationProperties.SetAutomationId(musicSections,"MusicSections");
     }
     private static Style MusicRowStyle(){var style=new Style(typeof(ListViewItem));style.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty,HorizontalAlignment.Stretch));style.Setters.Add(new Setter(Control.PaddingProperty,new Thickness(8,8,8,8)));return style;}
     private Task PlayMusicSelectionAsync()=>musicSource.SelectedIndex==0?PlayLocalSelectionAsync():PlayCatalogSelectionAsync();
     private void QueueMusicLyricReveal(){if(closed||musicLyricRevealPending||musicFollow.IsChecked!=true||musicLyrics.SelectedItem is null)return;musicLyricRevealPending=true;DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,()=>{musicLyricRevealPending=false;if(!closed&&musicSections.SelectedIndex==2&&musicFollow.IsChecked==true&&musicLyrics.SelectedItem is object current)musicLyrics.ScrollIntoView(current,ScrollIntoViewAlignment.Leading);});}
     private void UpdateMusicLayout(Size size)
     {
-        if(musicDetails is null||size.Width<=0||size.Height<=0)return;
-        musicWide=size.Width>=920&&size.Height>=500;
-        musicWorkspace.ColumnSpacing=musicWide?20:0;
-        musicWorkspace.ColumnDefinitions[0].Width=new GridLength(musicWide?1.08:1,GridUnitType.Star);
-        musicWorkspace.ColumnDefinitions[1].Width=musicWide?new GridLength(.92,GridUnitType.Star):new GridLength(0);
-        musicWorkspace.RowDefinitions[0].Height=musicWide?new GridLength(1,GridUnitType.Star):GridLength.Auto;
-        musicWorkspace.RowDefinitions[1].Height=musicWide?new GridLength(0):new GridLength(1,GridUnitType.Star);
-        musicWorkspace.RowDefinitions[2].Height=GridLength.Auto;
-        Grid.SetRow(musicHero,0);Grid.SetColumn(musicHero,musicWide?1:0);Grid.SetRowSpan(musicHero,1);
-        Grid.SetRow(musicLibraryPane,musicWide?0:1);Grid.SetColumn(musicLibraryPane,0);Grid.SetRowSpan(musicLibraryPane,musicWide?2:1); Grid.SetRow(musicDetails,1);
-        Grid.SetRow(musicTransportCard,2);Grid.SetColumnSpan(musicTransportCard,2);
-        musicHero.ColumnDefinitions[0].Width=musicWide?new GridLength(1,GridUnitType.Star):GridLength.Auto;
-        musicHero.ColumnDefinitions[1].Width=musicWide?new GridLength(1,GridUnitType.Star):new GridLength(1,GridUnitType.Star);
-        musicHero.RowDefinitions[0].Height=musicWide?new GridLength(1,GridUnitType.Star):GridLength.Auto;
-        musicHero.RowDefinitions[1].Height=musicWide?GridLength.Auto:new GridLength(0); musicHero.RowDefinitions[2].Height=musicWide?GridLength.Auto:new GridLength(0);
-        musicHero.ColumnDefinitions[0].Width=musicWide?new GridLength(1,GridUnitType.Star):GridLength.Auto;
-        musicHero.ColumnDefinitions[1].Width=new GridLength(1,GridUnitType.Star);
-        Grid.SetColumnSpan(musicArtworkStage,musicWide?2:1); Grid.SetRow(musicLabels,musicWide?1:0); Grid.SetColumn(musicLabels,musicWide?0:1); Grid.SetColumnSpan(musicLabels,musicWide?2:1);
-        foreach(var decoration in musicHero.Children.OfType<Grid>().Where(child=>child.Children.OfType<TextBlock>().Any(text=>text.Text=="LOCAL / SERVER"))) decoration.Visibility=musicWide?Visibility.Visible:Visibility.Collapsed;
-        musicArtworkStage.MinHeight=musicWide?230:104;
-        double cover=musicWide?Math.Clamp(Math.Min(size.Width*.21,size.Height*.30),154,224):Math.Clamp(size.Width*.20,82,130);
-        musicArtFrame.Width=musicArtFrame.Height=cover+8; musicCover.Width=musicCover.Height=cover;
-        musicArtworkAura.Width=musicArtworkAura.Height=cover+90; musicOuterOrbit.Width=musicOuterOrbit.Height=cover+50; musicInnerOrbit.Width=musicInnerOrbit.Height=cover+24;
-        musicLabels.Spacing=musicWide?12:5;musicTitle.FontSize=musicWide?27:19;musicTitle.MaxLines=musicWide?3:2;musicArtist.FontSize=musicWide?15:12;
-        musicTransport.RowDefinitions.Clear(); musicTransport.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto}); musicTransport.RowDefinitions.Add(new RowDefinition{Height=musicWide?new GridLength(0):GridLength.Auto});
-        Grid.SetColumn(musicTransportTimeline,0); Grid.SetColumnSpan(musicTransportTimeline,musicWide?1:2);
-        Grid.SetRow(musicTransportControls,musicWide?0:1); Grid.SetColumn(musicTransportControls,musicWide?1:0); Grid.SetColumnSpan(musicTransportControls,musicWide?1:2);
+        if (musicDetails is null || size.Width <= 0 || size.Height <= 0) return;
+        // The outer scroller is only needed below the minimum usable area.
+        // Set explicit bounds so ListView keeps a finite, virtualised viewport
+        // and the library never competes with an unbounded Auto-height cover.
+        double width = Math.Max(340, size.Width - 40);
+        double height = Math.Max(width < 510 ? 475 : width < 700 ? 426 : 350, size.Height - 24);
+        musicWorkspace.Width = width;
+        musicWorkspace.Height = height;
+        var mode = MusicViewport.Measure(width, height);
+        var star = new GridLength(1, GridUnitType.Star);
+        var zero = new GridLength(0);
+        bool split = mode.Split;
+        musicWorkspace.ColumnSpacing = split ? 18 : 0;
+        musicWorkspace.RowSpacing = mode.Short ? 6 : 12;
+        musicWorkspace.ColumnDefinitions[0].Width = star;
+        musicWorkspace.ColumnDefinitions[1].Width = split ? new GridLength(.78, GridUnitType.Star) : zero;
+        musicWorkspace.RowDefinitions[0].Height = split ? star : GridLength.Auto;
+        musicWorkspace.RowDefinitions[1].Height = split ? zero : star;
+        musicWorkspace.RowDefinitions[2].Height = GridLength.Auto;
+        Grid.SetRow(musicLibraryPane, split ? 0 : 1);
+        Grid.SetRowSpan(musicLibraryPane, split ? 2 : 1);
+        musicLibraryPane.RowSpacing = mode.Short ? 5 : 10;
+        musicCaption.Visibility = mode.Short ? Visibility.Collapsed : Visibility.Visible;
+        musicDetails.Padding = mode.Short ? new Thickness(4) : new Thickness(10,6,10,10);
+
+        Grid.SetColumn(musicHero, split ? 1 : 0);
+        musicHero.Visibility = mode.ShowHero ? Visibility.Visible : Visibility.Collapsed;
+        musicHero.RowSpacing = split ? 8 : 0;
+        musicHero.ColumnSpacing = 10;
+        musicHero.ColumnDefinitions[0].Width = split ? star : GridLength.Auto;
+        musicHero.ColumnDefinitions[1].Width = star;
+        musicHero.RowDefinitions[0].Height = split ? star : GridLength.Auto;
+        musicHero.RowDefinitions[1].Height = split ? GridLength.Auto : zero;
+        Grid.SetColumnSpan(musicArtworkStage, split ? 2 : 1);
+        Grid.SetRow(musicLabels, split ? 1 : 0);
+        Grid.SetColumn(musicLabels, split ? 0 : 1);
+        Grid.SetColumnSpan(musicLabels, split ? 2 : 1);
+        musicArtworkStage.MinHeight = 0;
+        musicArtFrame.Width = musicArtFrame.Height = mode.Cover + 8;
+        musicCover.Width = musicCover.Height = mode.Cover;
+        musicArtworkAura.Width = musicArtworkAura.Height = mode.Cover + mode.FrameInset;
+        musicLabels.Spacing = mode.Short || !split ? 3 : 8;
+        musicTitle.FontSize = split && !mode.Short ? 26 : 19;
+        musicTitle.MaxLines = mode.Short ? 1 : 2;
+        musicArtist.FontSize = mode.Short ? 13 : 15;
+        musicNow.Visibility = musicRule.Visibility = mode.Short ? Visibility.Collapsed : Visibility.Visible;
+
+        musicTransportCard.Padding = mode.Short ? new Thickness(12,5,12,5) : new Thickness(18,10,18,10);
+        Grid.SetColumnSpan(musicTransportTimeline, mode.InlineControls ? 1 : 2);
+        Grid.SetRow(musicTransportControls, mode.InlineControls ? 0 : 1);
+        Grid.SetColumn(musicTransportControls, mode.InlineControls ? 1 : 0);
+        Grid.SetColumnSpan(musicTransportControls, mode.InlineControls ? 1 : 2);
+        if (musicBrandSubtitle is not null)
+            musicBrandSubtitle.Visibility = size.Width < 540 ? Visibility.Collapsed : Visibility.Visible;
     }
     private static void SetMusicAccentLabels(DependencyObject root, Brush accent)
     {
@@ -262,10 +292,10 @@ public sealed partial class MainWindow
     {
         bool highContrast=appearanceAccessibility.HighContrast;musicWorkspace.RequestedTheme=highContrast?ElementTheme.Default:ElementTheme.Dark;if(musicHeaderGrid is not null)musicHeaderGrid.RequestedTheme=highContrast?ElementTheme.Default:ElementTheme.Dark;
         if(highContrast){var text=appearanceUi.UIElementColor(Windows.UI.ViewManagement.UIElementType.WindowText);if(musicBrandTitle is not null)musicBrandTitle.Foreground=new SolidColorBrush(text);if(musicBrandSubtitle is not null)musicBrandSubtitle.Foreground=new SolidColorBrush(text);musicTitle.Foreground=musicArtist.Foreground=musicStatus.Foreground=musicError.Foreground=new SolidColorBrush(text);musicKicker.Foreground=new SolidColorBrush(appearanceUi.UIElementColor(Windows.UI.ViewManagement.UIElementType.Highlight));var bg=appearanceUi.UIElementColor(Windows.UI.ViewManagement.UIElementType.Window);var line=appearanceUi.UIElementColor(Windows.UI.ViewManagement.UIElementType.Highlight);musicDetails.Background=new SolidColorBrush(bg);musicDetails.BorderBrush=new SolidColorBrush(line);musicTransportCard.Background=new SolidColorBrush(bg);musicTransportCard.BorderBrush=new SolidColorBrush(line);musicArtFrame.BorderBrush=new SolidColorBrush(line);SetMusicAccentLabels(musicWorkspace,new SolidColorBrush(appearanceUi.UIElementColor(Windows.UI.ViewManagement.UIElementType.Highlight)));musicBackdrop.GradientStops.Clear();musicBackdrop.GradientStops.Add(new GradientStop{Offset=0,Color=bg});musicBackdrop.GradientStops.Add(new GradientStop{Offset=1,Color=bg});return;}
-        if(musicBrandTitle is not null)musicBrandTitle.Foreground=new SolidColorBrush(ToColor(0xFFB9FF65));if(musicBrandSubtitle is not null)musicBrandSubtitle.Foreground=new SolidColorBrush(ToColor(0xFFAAAAB7));
-        musicTitle.Foreground=new SolidColorBrush(ToColor(0xFFF2F1F7));musicArtist.Foreground=new SolidColorBrush(ToColor(0xFFD1D0DB));musicKicker.Foreground=new SolidColorBrush(ToColor(0xFFB9FF65));musicStatus.Foreground=new SolidColorBrush(ToColor(0xFFC4C3CF));musicError.Foreground=new SolidColorBrush(ToColor(0xFFFFA69E));
+        if(musicBrandTitle is not null)musicBrandTitle.Foreground=new SolidColorBrush(ToColor(0xFFF9F7FA));if(musicBrandSubtitle is not null)musicBrandSubtitle.Foreground=new SolidColorBrush(ToColor(0xFFAAAAB7));
+        musicTitle.Foreground=new SolidColorBrush(ToColor(0xFFF2F1F7));musicArtist.Foreground=new SolidColorBrush(ToColor(0xFFD1D0DB));musicKicker.Foreground=new SolidColorBrush(ToColor(0xFFFF8FAB));musicStatus.Foreground=new SolidColorBrush(ToColor(0xFFC4C3CF));musicError.Foreground=new SolidColorBrush(ToColor(0xFFFFA69E));
         uint fallback=ResolveAppearanceAccent();var palette=coverPalette??new CoverPalette(fallback,fallback);uint surface=0x101117;
-        musicDetails.Background=new SolidColorBrush(ToColor(0xD9191A22));musicDetails.BorderBrush=new SolidColorBrush(ToColor(0x713B3E49));musicTransportCard.Background=new SolidColorBrush(ToColor(0xE6191A22));musicTransportCard.BorderBrush=new SolidColorBrush(ToColor(0x713B3E49));musicArtFrame.BorderBrush=new SolidColorBrush(ToColor(CoverPalette.Blend(palette.Primary,0xB9FF65,.42)));SetMusicAccentLabels(musicWorkspace,new SolidColorBrush(ToColor(0xFFB9FF65)));
-        musicBackdrop.GradientStops.Clear();musicBackdrop.GradientStops.Add(new GradientStop{Offset=0,Color=ToColor(CoverPalette.Blend(palette.Primary,surface,.10))});musicBackdrop.GradientStops.Add(new GradientStop{Offset=1,Color=ToColor(CoverPalette.Blend(palette.Secondary,surface,.13))});
+        musicDetails.Background=new SolidColorBrush(ToColor(0xD9191A22));musicDetails.BorderBrush=new SolidColorBrush(ToColor(0x713B3E49));musicTransportCard.Background=new SolidColorBrush(ToColor(0xE6191A22));musicTransportCard.BorderBrush=new SolidColorBrush(ToColor(0x713B3E49));musicArtFrame.BorderBrush=new SolidColorBrush(ToColor(CoverPalette.Blend(palette.Primary,0xFF8FAB,.42)));SetMusicAccentLabels(musicWorkspace,new SolidColorBrush(ToColor(0xFFFF8FAB)));
+        musicBackdrop.GradientStops.Clear();musicBackdrop.GradientStops.Add(new GradientStop{Offset=0,Color=ToColor(CoverPalette.Blend(palette.Primary,surface,.21))});musicBackdrop.GradientStops.Add(new GradientStop{Offset=1,Color=ToColor(CoverPalette.Blend(palette.Secondary,surface,.05))});
     }
 }

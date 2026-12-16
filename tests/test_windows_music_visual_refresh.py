@@ -7,26 +7,42 @@ MUSIC = (ROOT / "windows" / "Xass.Native" / "MainWindow.DesktopMusic.cs").read_t
 
 
 class WindowsMusicVisualRefreshTests(unittest.TestCase):
-    def test_original_signal_deck_replaces_previous_editorial_composition(self):
-        for marker in ("XASS  /  AUDIO SYSTEM", "СИГНАЛ · СЕЙЧАС", "01  /  ИСТОЧНИКИ",
-                       "03  /  ВЫХОД", "0xFFB9FF65", "RadialGradientBrush", "StrokeDashArray",
-                       "Музыкальная карта", "musicBackdrop", "musicArtFrame"):
+    def test_library_has_clear_source_controls_and_preserves_cover_tint(self):
+        for marker in ('Text = "Музыка"', 'Text = "Медиатека"', 'Content = "Мои файлы"',
+                       'Content = "Сервер"', 'Header="Очередь"', 'Header="История"', 'Header="Текст"',
+                       "coverPalette", "CoverPalette.Blend", "musicBackdrop", "musicArtFrame"):
             with self.subTest(marker=marker):
                 self.assertIn(marker, LAYOUT)
-        self.assertNotIn("musicTitle.FontSize = musicWide ? 38 : 25", LAYOUT)
         self.assertIn("musicBackdrop", LAYOUT.split("var atmosphere", 1)[1])
 
-    def test_layout_has_distinct_wide_and_stacked_arrangements(self):
-        self.assertIn("size.Width>=920&&size.Height>=500", LAYOUT)
-        self.assertIn("Grid.SetRow(musicLibraryPane,musicWide?0:1)", LAYOUT)
-        self.assertIn("Grid.SetRow(musicDetails,1)", LAYOUT)
-        self.assertIn("Grid.SetRow(musicHero,0)", LAYOUT)
-        self.assertIn("Grid.SetRow(musicLabels,musicWide?1:0)", LAYOUT)
-        self.assertIn("musicWorkspace.RowDefinitions[1].Height=musicWide?new GridLength(0):new GridLength(1,GridUnitType.Star)", LAYOUT)
-        self.assertIn("musicArtFrame.Width=musicArtFrame.Height", LAYOUT)
-        self.assertIn("musicArtworkAura.Width=musicArtworkAura.Height=cover+90", LAYOUT)
-        self.assertIn("musicTitle.MaxLines=musicWide?3:2", LAYOUT)
-        self.assertIn("Grid.SetRow(musicTransportControls,musicWide?0:1)", LAYOUT)
+    def test_default_window_cannot_collapse_queue_under_art_or_transport(self):
+        for marker in ("musicViewport.Content = musicWorkspace", "musicWorkspace.Width = width",
+                       "musicWorkspace.Height = height", "MusicViewport.Measure(width, height)",
+                       "Grid.SetRow(musicLibraryPane, split ? 0 : 1)",
+                       "musicWorkspace.RowDefinitions[1].Height = split ? zero : star",
+                       "Grid.SetRow(musicTransportControls, mode.InlineControls ? 0 : 1)",
+                       "musicArtFrame.Width = musicArtFrame.Height = mode.Cover"):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, LAYOUT)
+        self.assertNotIn("musicTransport.RowDefinitions.Clear()", LAYOUT)
+
+    def test_initial_selection_and_late_catalogue_do_not_override_local_queue(self):
+        self.assertLess(MUSIC.index("BuildMusicWorkspace();"), MUSIC.index("desktopMusicActive = true;"))
+        self.assertIn("if (!desktopMusicActive) return;", MUSIC)
+        self.assertIn("MusicViewport.PreferCatalog(musicSourceChosen, musicQueue.Items.Count", MUSIC)
+        self.assertIn("musicSourceChosen = true;", LAYOUT)
+        self.assertIn("musicSourceChosen = true;", MUSIC)
+        self.assertIn("musicSource.SelectedIndex = 0;", MUSIC)
+
+    def test_rejected_device_stops_retries_and_clears_previous_catalogue(self):
+        self.assertIn("!musicNeedsPairing && DateTime.UtcNow", MUSIC)
+        self.assertIn("catch (MusicPairingRequiredException)", MUSIC)
+        reset = MUSIC.split("private void ResetCatalogBinding", 1)[1].split("private async Task SearchDesktopMusicAsync", 1)[0]
+        for marker in ("++musicSearchGeneration", "musicRows = new()", "musicTracks.ItemsSource = musicRows",
+                       "musicPreviousOffsets.Clear()", "musicPendingCatalog = musicRetryCatalog = null"):
+            self.assertIn(marker, reset)
+        self.assertIn('SelectDesktopPage("connection")', LAYOUT)
+        self.assertIn("musicCatalogPlay.IsEnabled", MUSIC)
 
     def test_transport_is_in_dock_and_volume_remains_available_on_compact_layout(self):
         builder = LAYOUT.split("private void BuildMusicTransport()", 1)[1].split("private void BuildMusicSections()", 1)[0]

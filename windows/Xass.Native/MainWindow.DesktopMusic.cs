@@ -46,6 +46,8 @@ public sealed partial class MainWindow
     private bool desktopMusicActive;
     private bool musicBusy, musicPolling, musicCatalogBusy, musicUpdating, musicSeekDirty, musicVolumeDirty;
     private bool musicPageVisible, musicCatalogLoaded, musicRevealInitialized;
+    private bool musicNeedsPairing;
+    private Button musicConnect = null!, musicCatalogPlay = null!;
     private string musicState = "idle", musicOwner = "local", musicTrackKey = "", musicCoverDigest = "", musicQuery = "";
     private int musicReveal, musicOffset, musicSearchGeneration, musicCoverGeneration;
     private int? musicNextOffset;
@@ -85,7 +87,7 @@ public sealed partial class MainWindow
         {
             if (closed) return;
             await PollDesktopMusicAsync();
-            if (musicPageVisible && !musicCatalogBusy && DateTime.UtcNow >= musicCatalogDue)
+            if (musicPageVisible && !musicCatalogBusy && !musicNeedsPairing && DateTime.UtcNow >= musicCatalogDue)
             {
                 if (musicRetryCatalog is { } retry) await LoadDesktopCatalogAsync(retry.Offset, retry.Query, retry.Direction);
                 else await LoadDesktopCatalogAsync(musicOffset, musicQuery, "refresh");
@@ -116,7 +118,7 @@ public sealed partial class MainWindow
         musicPageVisible = page == "music";
         if (!desktopMusicActive || !musicPageVisible) return;
         await PollDesktopMusicAsync();
-        if (!musicCatalogLoaded) await LoadDesktopCatalogAsync(0, musicSearch.Text.Trim(), "reset");
+        if (!musicCatalogLoaded && !musicCatalogBusy) await LoadDesktopCatalogAsync(0, musicSearch.Text.Trim(), "reset");
     }
     private async void DisposeDesktopMusic()
     {
@@ -162,6 +164,9 @@ public sealed partial class MainWindow
             var files = await picker.PickMultipleFilesAsync();
             if (files.Count == 0 || closed) return;
             if (files.Count > 40) { musicError.Text = "Выберите не больше 40 файлов за один раз."; musicError.Visibility = Visibility.Visible; return; }
+            musicSourceChosen = true;
+            musicSource.SelectedIndex = 0;
+            musicSections.SelectedIndex = 0;
             await MusicActionAsync(new { action = "open", paths = files.Select(f => f.Path).ToArray() });
         }
         catch (Exception) { musicError.Text = "Не удалось открыть выбор файлов. Попробуйте ещё раз."; musicError.Visibility = Visibility.Visible; }
@@ -172,7 +177,7 @@ public sealed partial class MainWindow
     }
     private async Task PlayCatalogSelectionAsync()
     {
-        if (musicBusy || musicTracks.SelectedItem is not MusicCatalogRow row) return;
+        if (musicBusy || musicNeedsPairing || musicCatalogBusy || musicTracks.SelectedItem is not MusicCatalogRow row) return;
         musicBusy = true; UpdateDesktopMusicControls();
         try
         {
@@ -183,6 +188,7 @@ public sealed partial class MainWindow
             await ApplyDesktopMusicAsync(await MusicRequestAsync(new { action = "snapshot" }));
         }
         catch (OperationCanceledException) { }
+        catch (MusicPairingRequiredException) { if (!closed) ResetCatalogBinding(true); }
         catch (Exception) { if (!closed) { musicError.Text = "Не удалось отправить трек. Проверьте привязку, агент и сеть."; musicError.Visibility = Visibility.Visible; } }
         finally { musicBusy = false; if (!closed) UpdateDesktopMusicControls(); }
     }
@@ -205,7 +211,12 @@ public sealed partial class MainWindow
         musicOpen.IsEnabled = !musicBusy && localAvailable;
         musicLocalPlay.IsEnabled = !musicBusy && localAvailable && musicQueue.SelectedItem is MusicQueueRow;
         musicPrevious.IsEnabled = musicNext.IsEnabled = !musicBusy && localAvailable && musicQueue.Items.Count > 0;
-        musicPlay.IsEnabled = !musicBusy && (musicSource.SelectedIndex == 0 ? localAvailable && musicQueue.SelectedItem is MusicQueueRow : musicTracks.SelectedItem is MusicCatalogRow);
+        musicCatalogPlay.IsEnabled = !musicBusy && !musicCatalogBusy && !musicNeedsPairing && musicTracks.SelectedItem is MusicCatalogRow;
+        musicPlay.IsEnabled = musicSource.SelectedIndex == 0 ? musicLocalPlay.IsEnabled : musicCatalogPlay.IsEnabled;
+        musicCatalogPlay.Visibility = musicNeedsPairing ? Visibility.Collapsed : Visibility.Visible;
+        musicConnect.Visibility = musicNeedsPairing ? Visibility.Visible : Visibility.Collapsed;
+        musicBackPage.Visibility = musicNextPage.Visibility = musicNextOffset.HasValue || musicPreviousOffsets.Count > 0
+            ? Visibility.Visible : Visibility.Collapsed;
         musicPause.IsEnabled = !musicBusy && musicState == "playing";
         musicResume.IsEnabled = !musicBusy && musicState is "paused" or "ended";
         musicStop.IsEnabled = !musicBusy && musicState is "playing" or "paused" or "loading" or "error" or "stopping" or "ended";
@@ -220,7 +231,10 @@ public sealed partial class MainWindow
         musicLoading.Visibility = musicLoading.IsActive ? Visibility.Visible : Visibility.Collapsed;
         musicQueueEmpty.Visibility = musicQueue.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         musicCatalogEmpty.Visibility = musicTracks.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        musicCatalogEmpty.Text = musicCatalogBusy ? "Загружаем библиотеку…" : musicCatalogLoaded ? "Треки не найдены. Измените запрос." : "Библиотека пока недоступна. Нажмите «Найти» для повторной попытки.";
+        musicCatalogEmpty.Text = musicCatalogBusy ? "Загружаем библиотеку…"
+            : musicNeedsPairing ? "Нет действующей привязки. В Mini App откройте «Инструменты» → «Агенты» → «Добавить ПК» и введите новый код на компьютере."
+            : musicCatalogLoaded ? "Треки не найдены. Измените запрос."
+            : "Библиотека недоступна. Проверьте сеть и нажмите «Искать».";
         musicFollow.IsEnabled = musicLyricRows.Any(row => row.Time is not null);
     }
 
@@ -306,6 +320,25 @@ public sealed partial class MainWindow
         catch (Exception) { if (coverGeneration == musicCoverGeneration) musicCover.Source = null; }
     }
 
+    private void ResetCatalogBinding(bool pairingRequired)
+    {
+        // Never show an earlier account's catalogue after reconnect or revocation.
+        ++musicSearchGeneration;
+        musicNeedsPairing = pairingRequired;
+        musicCatalogLoaded = false;
+        musicPendingCatalog = musicRetryCatalog = null;
+        musicCatalogDue = DateTime.MinValue;
+        musicNextOffset = null;
+        musicPreviousOffsets.Clear();
+        musicOffset = 0;
+        musicQuery = "";
+        musicSearch.Text = "";
+        musicRows = new();
+        musicTracks.ItemsSource = musicRows;
+        musicCatalogCount.Text = "";
+        UpdateDesktopMusicControls();
+    }
+
     private async Task SearchDesktopMusicAsync() => await LoadDesktopCatalogAsync(0, musicSearch.Text.Trim(), "reset");
     private async Task LoadDesktopCatalogAsync(int requestedOffset, string requestedQuery, string direction)
     {
@@ -330,7 +363,10 @@ public sealed partial class MainWindow
             if (direction == "reset") musicPreviousOffsets.Clear();
             else if (direction == "next") musicPreviousOffsets.Push(musicOffset);
             else if (direction == "previous" && musicPreviousOffsets.Count > 0) musicPreviousOffsets.Pop();
+            musicNeedsPairing = false;
             musicRows = rows; musicTracks.ItemsSource = rows;
+            if (MusicViewport.PreferCatalog(musicSourceChosen, musicQueue.Items.Count, rows.Count, requestedQuery))
+                musicSource.SelectedIndex = 1;
             if (direction == "refresh") { musicTracks.SelectedItem = rows.Find(r => r.Id == selected); DispatcherQueue.TryEnqueue(() => scroller?.ChangeView(null, scroll, null, true)); }
             musicOffset = requestedOffset; musicQuery = requestedQuery;
             musicNextOffset = result.GetProperty("next_offset").ValueKind == JsonValueKind.Null ? null : result.GetProperty("next_offset").GetInt32();
@@ -340,9 +376,13 @@ public sealed partial class MainWindow
             if (musicSnapshot is JsonElement snapshot) await ApplyDesktopMusicAsync(snapshot);
         }
         catch (OperationCanceledException) { }
+        catch (MusicPairingRequiredException)
+        {
+            if (!closed && generation == musicSearchGeneration) ResetCatalogBinding(true);
+        }
         catch (Exception)
         {
-            if (!closed && generation == musicSearchGeneration) { musicCatalogCount.Text = "Библиотека недоступна. Проверьте привязку и сеть; повтор через 30 секунд."; musicRetryCatalog = (requestedOffset, requestedQuery, direction); musicCatalogDue = DateTime.UtcNow.AddSeconds(30); }
+            if (!closed && generation == musicSearchGeneration) { musicCatalogCount.Text = "Повтор через 30 с"; musicRetryCatalog = (requestedOffset, requestedQuery, direction); musicCatalogDue = DateTime.UtcNow.AddSeconds(30); }
         }
         finally
         {

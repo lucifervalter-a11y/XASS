@@ -42,9 +42,14 @@ class PackagingTests(unittest.TestCase):
             self.assertEqual(os.environ["HF_HUB_DISABLE_TELEMETRY"], "1")
 
     def test_health_check_never_imports_application_roles(self):
+        # certifi lazily resolves its CA resource using importlib on the first
+        # call. Do this before spying on application-module imports.
+        import certifi
+        certifi.where()
         with patch.object(host.importlib, 'import_module') as imported, patch.object(host.importlib.util, 'find_spec', return_value=object()):
             result = host.health_check()
         self.assertTrue(result['ok'])
+        self.assertTrue(result['tls_verified_context'])
         self.assertFalse(result['whisper_model_bundled'])
         self.assertEqual([call.args[0] for call in imported.call_args_list], list(host.HEALTH_IMPORTS))
 
@@ -66,7 +71,18 @@ class PackagingTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 package.safe_files(root)
 
-    def test_only_certifi_public_ca_is_allowed(self):
+    def test_certificate_policy_requires_exact_file_and_path(self):
+        for location in ('_internal/codex-rejected-cas.pem', 'runtime/_internal/codex-rejected-cas.pem',
+                         'other/certifi/cacert.pem', 'unrelated/codex-rejected-cas.pem'):
+            with self.subTest(path=location), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                policy = root / location
+                policy.parent.mkdir(parents=True)
+                policy.write_bytes(b'X' * 906)
+                with self.assertRaises(ValueError):
+                    package.safe_files(root)
+
+    def test_certifi_public_ca_is_allowed(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             cert = root / '_internal/certifi/cacert.pem'
@@ -209,6 +225,9 @@ class PackagingTests(unittest.TestCase):
 
     def test_build_verifies_frozen_dependencies_and_never_downloads_models(self):
         build = (ROOT / 'windows/build_installer.ps1').read_text()
+        self.assertIn('test_frozen_catalog.py', build)
+        self.assertIn('test_frozen_catalog.py', (ROOT / 'windows/test_installer.ps1').read_text())
+        self.assertIn('codex-rejected-cas.pem', build)
         for contract in ('--onedir', '--console', '--health-check', 'native-test', 'voice-requirements.txt', 'stage_native_package.py'):
             self.assertIn(contract, build)
         self.assertNotIn('Invoke-WebRequest', build)

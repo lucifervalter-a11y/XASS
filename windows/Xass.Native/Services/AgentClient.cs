@@ -4,6 +4,11 @@ using System.Text.Json;
 
 namespace Xass.Native.Services;
 
+public sealed class MusicPairingRequiredException : InvalidOperationException
+{
+    public MusicPairingRequiredException() : base("Привяжите этот ПК заново в разделе «Подключение».") { }
+}
+
 // Credentials never enter this process. A one-shot trusted Python adapter uses
 // the existing agent configuration and returns only explicitly projected data.
 public sealed class AgentClient
@@ -78,7 +83,13 @@ public sealed class AgentClient
             if (process.ExitCode != 0) throw new InvalidOperationException("Адаптер агента завершился с ошибкой. Проверьте Python и зависимости.");
             using JsonDocument response = JsonDocument.Parse(text);
             if (!response.RootElement.GetProperty("ok").GetBoolean())
+            {
+                if (requestAction is "catalog" or "play" &&
+                    response.RootElement.TryGetProperty("code", out var code) &&
+                    code.ValueKind == JsonValueKind.String && code.GetString() == "pairing_required")
+                    throw new MusicPairingRequiredException();
                 throw new InvalidOperationException("Действие не выполнено. Проверьте привязку, работающий агент и сеть.");
+            }
             return response.RootElement.GetProperty("result").Clone();
         }
         catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)

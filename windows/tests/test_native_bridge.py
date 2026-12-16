@@ -161,6 +161,21 @@ class AdapterContractTests(unittest.TestCase):
         self.adapter.http.assert_not_called()
         self.adapter.secure_url.assert_not_called()
 
+    def test_only_access_denials_require_pairing_and_never_expose_response(self):
+        for action, request in (("catalog", {}), ("play", {"track_id": 1})):
+            for status in (401, 403):
+                with self.subTest(action=action, status=status):
+                    self.response.status_code = status
+                    self.response.content = PRIVATE.encode()
+                    with self.assertRaises(bridge.PairingRequired) as raised:
+                        self.adapter.request(action, request)
+                    self.assertNotIn(PRIVATE, str(raised.exception))
+            self.response.status_code = 503
+            self.response.raise_for_status.side_effect = RuntimeError("unavailable")
+            with self.assertRaises(RuntimeError):
+                self.adapter.request(action, request)
+        self.response.json.assert_not_called()
+
     def test_catalog_projection_discards_all_nonpublic_fields(self):
         result = self.catalog(tracks=[{"id": 5, "title": "Track", "artist": "Artist", "album": "Album",
                                        "api_key": PRIVATE, "url": PRIVATE, "path": PRIVATE,

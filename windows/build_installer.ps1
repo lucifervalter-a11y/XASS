@@ -96,6 +96,13 @@ foreach ($Module in @('bridge', 'desktop_bridge', 'desktop_music_service', 'musi
 foreach ($Module in @('cryptography', 'miniaudio', 'mutagen', 'faster_whisper', 'ctranslate2', 'av', 'tokenizers', 'numpy')) {
     $FreezeArguments += @('--collect-all', $Module)
 }
+# Keep the Python distribution's SSL policy beside the frozen ssl module.
+# Standard CPython does not need this sidecar. Staging validates the exact hash.
+$TlsPolicy = & $Python -I -c 'import pathlib, ssl; print(pathlib.Path(ssl.__file__).with_name("codex-rejected-cas.pem"))'
+if ($LASTEXITCODE -ne 0) { throw 'Cannot locate the runtime TLS directory.' }
+if (Test-Path -LiteralPath $TlsPolicy -PathType Leaf) {
+    $FreezeArguments += @('--add-data', "$TlsPolicy;.")
+}
 $FreezeArguments += (Join-Path $PSScriptRoot 'native_host.py')
 $PreviousHubOffline, $PreviousHubTelemetry = $env:HF_HUB_OFFLINE, $env:HF_HUB_DISABLE_TELEMETRY
 try {
@@ -134,6 +141,8 @@ Assert-ReleaseSource
 if ($LASTEXITCODE -ne 0) { throw 'Native payload verification failed.' }
 & $Python -I -X utf8 -B (Join-Path $PSScriptRoot 'test_frozen_runtime.py') --installed $Payload
 if ($LASTEXITCODE -ne 0) { throw 'Staged companion roles or audio codec parsing failed.' }
+& $Python -I -X utf8 -B (Join-Path $PSScriptRoot 'test_frozen_catalog.py') --installed $Payload
+if ($LASTEXITCODE -ne 0) { throw 'Frozen catalogue smoke failed.' }
 New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
 & $IsccPath '/Q' "/DXassVersion=$Version" "/DXassDistribution=$Distribution" "/DSourceDir=$Payload" "/DOutputDir=$OutputDirectory" (Join-Path $PSScriptRoot 'packaging\XASS-Native.iss')
 if ($LASTEXITCODE -ne 0) { throw 'Inno Setup failed.' }

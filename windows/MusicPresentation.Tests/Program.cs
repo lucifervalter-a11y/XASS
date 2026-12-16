@@ -2,6 +2,26 @@ using Xass.Native.Services;
 
 int checks = 0;
 void Require(bool condition, string label) { checks++; if (!condition) throw new InvalidOperationException(label); }
+// Default window at 125% with and without the isolation/connection warning.
+foreach (double height in new[] { 410d, 460d })
+{
+    var window = MusicViewport.Measure(785, height);
+    Require(window.Split && window.InlineControls, "default window keeps the catalogue beside artwork");
+    Require(window.Cover + window.FrameInset + 94 + 82 < height, "cover fits above metadata and controls");
+}
+foreach (var (w,h) in new[] { (340,475),(460,510),(515,426),(690,460),(700,350),(1000,701),(1800,1020) })
+{
+    var mode = MusicViewport.Measure(w,h);
+    double dock = mode.InlineControls ? 82 : 130;
+    double metadata = mode.Split || !mode.ShowHero ? 0 : Math.Max(86, mode.Cover + mode.FrameInset);
+    Require(h - dock - metadata >= 240, $"room for header, tabs and scrollable queue at {w}x{h}");
+    Require(mode.Cover + mode.FrameInset < w * .42, "artwork never covers controls");
+}
+Require(MusicViewport.PreferCatalog(false,0,1,""),"server music is visible on first use");
+Require(!MusicViewport.PreferCatalog(true,0,1,""),"late server result cannot override source choice");
+Require(!MusicViewport.PreferCatalog(false,2,1,""),"opening local files wins the catalogue race");
+Require(!MusicViewport.PreferCatalog(false,0,0,""),"no switch for an empty library");
+Require(!MusicViewport.PreferCatalog(false,0,1,"custom"),"search refresh leaves source alone");
 foreach(var bytes in new[] { Array.Empty<byte>(), new byte[3], new byte[256*256*4+4], new byte[] {1,2,3,0} })
     Require(CoverPalette.FromBgra(bytes) is null,"empty, malformed, oversized or transparent pixels produce no palette");
 var palette = CoverPalette.FromBgra(new byte[] { 20,40,240,255, 22,42,242,255, 230,160,20,255, 0,255,0,20 });

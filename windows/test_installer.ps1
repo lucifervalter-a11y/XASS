@@ -32,6 +32,8 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Installed companion failed its health check.' }
         & python -I -X utf8 -B (Join-Path $PSScriptRoot 'test_frozen_runtime.py') --installed $InstallDir
         if ($LASTEXITCODE -ne 0) { throw 'Installed companion role/protocol checks failed.' }
+        & python -I -X utf8 -B (Join-Path $PSScriptRoot 'test_frozen_catalog.py') --installed $InstallDir
+        if ($LASTEXITCODE -ne 0) { throw 'Installed catalogue smoke failed.' }
         # Catch missing WinUI/runtime startup dependencies in the installed layout.
         # This is process initialization only, not visual/UI/audio acceptance.
         $ProbeRoot = Join-Path $env:RUNNER_TEMP "XASS-boot-$Id-$Pass"

@@ -15,6 +15,10 @@ FORBIDDEN_NAMES = {"config.json", "appearance.json", "discord-presence.json", ".
                    "music-playback.json", "migration-manifest.json", ".command-results.json",
                    "runtime.json", "local-music.json", ".agent.log", "agent.log"}
 FORBIDDEN_SUFFIXES = {".key", ".pem", ".pfx", ".sqlite3", ".db", ".xass"}
+# A Python distribution with a bundled certificate *rejection* policy reads
+# this specific public file relative to ssl.py even for loopback HTTP clients.
+# Never allow a user-supplied PEM just because the basename looks familiar.
+REJECTION_POLICY_SHA256 = "c916ce1b14ed8ca69e9b5c9fab22799a900dd610d6d4ec9b1347f4fd48e53718"
 
 
 def safe_files(root: Path) -> list[Path]:
@@ -25,9 +29,11 @@ def safe_files(root: Path) -> list[Path]:
         if path.is_symlink():
             raise ValueError("Symlinks are not allowed in installer input")
         lower = path.name.lower()
-        # Package trust stores legitimately contain public CA .pem files. Only
-        # certifi's generated public trust store is allowlisted, never user keys.
-        public_ca = path.relative_to(root).as_posix().lower().endswith("certifi/cacert.pem")
+        rel = path.relative_to(root).as_posix().lower()
+        public_ca = rel in ("_internal/certifi/cacert.pem", "runtime/_internal/certifi/cacert.pem")
+        if rel in ("_internal/codex-rejected-cas.pem", "runtime/_internal/codex-rejected-cas.pem"):
+            public_ca = (path.is_file() and path.stat().st_size == 906
+                         and hashlib.sha256(path.read_bytes()).hexdigest() == REJECTION_POLICY_SHA256)
         if lower.startswith(".env") or lower in FORBIDDEN_NAMES or any(
             lower.startswith(name + ".") for name in FORBIDDEN_NAMES
         ) or (
