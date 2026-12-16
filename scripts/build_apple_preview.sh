@@ -8,8 +8,40 @@ for tool in xcrun xcodebuild xcodegen swift python3 sips iconutil codesign ditto
   command -v "$tool" >/dev/null || { echo "Не установлен $tool"; exit 2; }
 done
 mkdir -p "$root/artifacts"
-out=$(mktemp -d "$root/artifacts/Apple-0.22.0.XXXXXX")
+step=${1:-all}
+case "$step" in
+  all) out=$(mktemp -d "$root/artifacts/Apple-0.22.0.XXXXXX") ;;
+  mac|unit|ui|device)
+    [ "${GITHUB_ACTIONS:-}" = true ] || exit 2
+    out="$root/artifacts/Apple-run"
+    mkdir -p "$out" ;;
+  *) exit 2 ;;
+esac
 echo "Сборка: $out"
+
+# These jobs only use built-in fixtures. Publish test and file identifiers,
+# never assertion values, credentials, response bodies or full logs.
+diagnose() {
+  python3 - "$1" "$2" <<'PY'
+import os, re, sys
+step=sys.argv[2]
+with open(sys.argv[1], errors="replace") as data:
+    lines=data.readlines()
+items={}
+for line in lines:
+    if "error:" in line or "failed" in line:
+        loc=re.search(r"([a-zA-Z0-9+_-]+\.(?:swift|m|h)):(\d+)", line)
+        test=re.search(r"([a-zA-Z0-9_]+Tests)[ .](test[a-zA-Z0-9_]+)",line)
+        name=(test[1]+"."+test[2]) if test else ""
+        if loc: name+=(" "+loc[1]+":"+loc[2])
+        if name: items[name.strip()]=None
+for label in list(items)[:9] or ["No failing test identified; see Xcode build log"]:
+    prefix="::error::" if os.environ.get("GITHUB_ACTIONS")=="true" else ""
+    print(prefix+step+": "+label)
+PY
+  exit 1
+}
+if [[ "$step" == all || "$step" == mac ]]; then
 package="$root/status_agents/macos"
 swift test --package-path "$package" --scratch-path "$out/mac-build"
 swift build -c release --package-path "$package" --scratch-path "$out/mac-build" --product XASSMacStatus
@@ -31,18 +63,31 @@ iconutil -c icns "$out/XASS.iconset" -o "$macapp/Contents/Resources/XASS.icns"
 codesign --force --sign - --timestamp=none "$macapp"
 codesign --verify --strict "$macapp"
 ditto -c -k --sequesterRsrc --keepParent "$macapp" "$out/XASS-0.22.0-local-macOS.zip"
-
+fi
+if [[ "$step" == all || "$step" == unit ]]; then
 bash ios/prepare.sh
+fi
+if [[ "$step" == all || "$step" == unit || "$step" == ui ]]; then
 sim=$(xcrun simctl list devices available --json | python3 -c 'import json,sys
 data=json.load(sys.stdin)["devices"]
 candidates=[d for rt,devices in data.items() if "iOS-" in rt and int(rt.split("iOS-")[-1].split("-")[0])>=17 for d in devices if d["name"].startswith("iPhone")]
 if not candidates: sys.exit("Добавьте iPhone Simulator с iOS 17 или новее в Xcode.")
 print(candidates[-1]["udid"])')
+fi
 common=(-project "$root/ios/XASS.xcodeproj" -scheme XASS -derivedDataPath "$out/DerivedData" CODE_SIGNING_ALLOWED=NO)
-xcodebuild test "${common[@]}" -destination "platform=iOS Simulator,id=$sim" \
-  -parallel-testing-enabled NO -resultBundlePath "$out/Tests.xcresult" 2>&1 | tee "$out/testing.log"
+if [[ "$step" == all || "$step" == unit ]]; then
+  xcodebuild test "${common[@]}" -destination "platform=iOS Simulator,id=$sim" \
+    -only-testing:XASSTests -parallel-testing-enabled NO -resultBundlePath "$out/Unit.xcresult" \
+    2>&1 | tee "$out/unit.log" || diagnose "$out/unit.log" Unit
+fi
+if [[ "$step" == all || "$step" == ui ]]; then
+  xcodebuild test "${common[@]}" -destination "platform=iOS Simulator,id=$sim" \
+    -only-testing:XASSUITests -parallel-testing-enabled NO -resultBundlePath "$out/UI.xcresult" \
+    2>&1 | tee "$out/ui.log" || diagnose "$out/ui.log" UI
+fi
+if [[ "$step" == all || "$step" == device ]]; then
 xcodebuild build "${common[@]}" -destination 'generic/platform=iOS' -configuration Release \
-  CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" 2>&1 | tee "$out/iphone.log"
+  CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" 2>&1 | tee "$out/iphone.log" || diagnose "$out/iphone.log" Device
 mkdir -p "$out/Payload"
 ditto "$out/DerivedData/Build/Products/Release-iphoneos/XASS.app" "$out/Payload/XASS.app"
 cd "$out"
@@ -57,3 +102,4 @@ with zipfile.ZipFile("XASS-0.22.0-unsigned.ipa") as z:
 shasum -a 256 XASS-0.22.0-unsigned.ipa XASS-0.22.0-local-macOS.zip > SHA256SUMS
 shasum -a 256 -c SHA256SUMS
 echo "Готово: $out. Для установки IPA подпишите приложение и виджет. macOS: локальная ad-hoc подпись, без нотарификации."
+fi

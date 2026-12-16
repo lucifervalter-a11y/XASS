@@ -16,10 +16,10 @@ concurrency:
 jobs:
   preview:
     if: github.repository == 'lucifervalter-a11y/XASS' && github.event.repository.private == false
-    runs-on: macos-15-intel
-    timeout-minutes: 40
+    runs-on: macos-26
+    timeout-minutes: 57
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
           sparse-checkout-cone-mode: false
@@ -30,10 +30,16 @@ jobs:
             /assets/xass-app-icon-source.png
       - name: Prepare project generator
         run: command -v xcodegen || brew install xcodegen
-      - name: Test clients and verify app and widget identities
-        run: bash scripts/build_apple_preview.sh
+      - name: Test and package the macOS app
+        run: bash scripts/build_apple_preview.sh mac
+      - name: Run iOS unit tests
+        run: bash scripts/build_apple_preview.sh unit
+      - name: Run iPhone user interface tests
+        run: bash scripts/build_apple_preview.sh ui
+      - name: Build unsigned application and verify app and widget identities
+        run: bash scripts/build_apple_preview.sh device
       - name: Save tested unsigned builds for this run
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: XASS-0.22.0-apple-preview
           if-no-files-found: error
