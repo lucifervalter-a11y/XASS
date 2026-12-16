@@ -218,8 +218,6 @@ public sealed partial class MainWindow
     }
     private async Task DesktopMessageAsync(string title, string message)
     { await new ContentDialog { XamlRoot = RootGrid.XamlRoot, Title = title, Content = new ScrollViewer { Content = DLabel(message), MaxHeight = 500 }, CloseButtonText = "Закрыть" }.ShowAsync(); }
-    private void SelectDesktopPage(string tag)
-    { Navigation.SelectedItem = Navigation.MenuItems.OfType<NavigationViewItem>().FirstOrDefault(item => item.Tag?.ToString() == tag); }
     private async void OnDesktopNavigated(string page)
     {
         if (page != "exchange") EndExchange();
@@ -369,9 +367,8 @@ public sealed partial class MainWindow
         desktopGreeting.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
         overview.Children.Insert(0, desktopGreeting);
         overview.Children.Insert(2, DActions(
-            StudioShortcut("Файлы", "files"), StudioShortcut("Архив", "archive"),
-            DButton("Модели ИИ ↗", () => StudioWebAsync("models")),
-            DButton("Показ экрана ↗", () => StudioWebAsync("link")),
+            StudioShortcut("Файлы", "files"), StudioShortcut("Этот компьютер", "device"),
+            DButton("Уведомления ↗", () => StudioWebAsync("inbox-settings")),
             StudioShortcut("Обновления", "updates")));
         overview.Children.Add(StudioCard(DStack(DLabel("Система", 21), desktopSummary, desktopMetrics,
             DActions(DButton("Открыть XASS в браузере", OpenDesktopMiniAppAsync), DButton("Проверить связь", CheckDesktopHealthAsync),
@@ -390,8 +387,9 @@ public sealed partial class MainWindow
         var result = await DesktopRequestAsync("desktop_status"); if (closed) return;
         DeviceName.Text = DValue(result, "name", Environment.MachineName); DeviceState.Text = StateLabel(DValue(result, "state"));
         OverviewStatus.Text = DeviceName.Text + " · " + DeviceState.Text;
-        if (result.TryGetProperty("paired", out var paired) && paired.ValueKind == JsonValueKind.True &&
-            Notice.Title == "XASS · нативный Windows-клиент") Notice.IsOpen = false;
+        bool isLinked = result.TryGetProperty("paired", out var paired) && paired.ValueKind == JsonValueKind.True;
+        ConnectionShortcut.Content = isLinked ? "Подключение" : "Подключить ПК";
+        if (isLinked && Notice.Title == "XASS · нативный Windows-клиент") Notice.IsOpen = false;
         if (result.TryGetProperty("legacy_agent", out var legacy) && legacy.GetBoolean())
         { Notice.IsOpen = true; Notice.Severity = InfoBarSeverity.Warning; Notice.Title = "Прежний агент XASS"; Notice.Message = DValue(result, "compatibility_notice"); }
         string greeting = DateTime.Now.Hour < 6 ? "Доброй ночи" : DateTime.Now.Hour < 12 ? "Доброе утро" : DateTime.Now.Hour < 18 ? "Добрый день" : "Добрый вечер";

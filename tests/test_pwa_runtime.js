@@ -163,7 +163,7 @@ function elements() {
   };
 }
 
-function homeDevicesPage(search = '') {
+function homeDevicesPage(search = '', inbox = null) {
   const $ = elements();
   const state = {};
   const requests = [];
@@ -172,7 +172,8 @@ function homeDevicesPage(search = '') {
   $('app').hidden = $('homeDevices').hidden = true;
   $('homeDevices').setAttribute = (name, value) => { $('homeDevices')[name] = value; };
   const context = vm.createContext({
-    $, state, URLSearchParams, location: {hash: '', search},
+    $, state, URLSearchParams, location: {hash: '', search}, initData:inbox?'signed':'', demo:false,
+    window:{XassInbox:inbox},
     Event, document: {dispatchEvent(e) { events.push(e.type); }},
     showView(name) { views.push(name); },
     loadConversations() {},
@@ -181,13 +182,32 @@ function homeDevicesPage(search = '') {
       assert.equal(path, 'bootstrap');
       return new Promise((resolve, reject) => requests.push({resolve, reject}));
     },
-    renderBoot(data) { state.boot = data; $('app').hidden = false; },
+    renderBoot(data) { state.boot = data; state.owner=!!data.user?.is_owner; $('app').hidden = false; },
     renderDeviceList() {}, renderSystemStatus() {}, renderScenarioDevices() {}, toast() {},
   });
   vm.runInContext(pageFunction('function setHomeDevicesState(', 'function showDeny(') +
     pageFunction('function showDeny(', '\nfunction '), context);
   return {$, requests, views, events, load: context.loadBoot};
 }
+
+test('Owner opens inbox settings once. A verified guest only gets the private archive.',async()=>{
+  const opened=[];
+  const inbox={guest:async()=>{opened.push('guest');return true;},open:name=>opened.push(name)};
+  const owner=homeDevicesPage('?view=inbox-settings',inbox);
+  for(let i=0;i<2;++i){
+    const task=owner.load();
+    owner.requests[i].resolve({status:200,data:{ok:true,user:{is_owner:true},sources:[]}});
+    await task;
+  }
+  const secondary=homeDevicesPage('?view=models',inbox);
+  const pending=secondary.load();
+  secondary.requests[0].resolve({status:401,data:{ok:false}});
+  await pending;
+  assert.deepEqual(opened,['settings','guest']);
+  assert.equal(secondary.$('app').hidden,true);
+  assert.equal(secondary.$('gate').style.display,'none');
+  assert.deepEqual(secondary.views,[]);
+});
 
 test('Telegram shortcuts open only once and do not hijack later refreshes', async () => {
   for (const [view, expected] of [['archive', ['tools']], ['music', ['music']], ['bad', []]]) {
@@ -373,10 +393,11 @@ test('inline and external application scripts are syntactically valid', () => {
 test('shell cache includes the security-updated control client and current music assets', async () => {
   const h = workerHarness();
   await h.install();
-  assert.deepEqual(await h.caches.keys(), ['xass-shell-v22-studio-2']);
-  const studio = ['archive.css','archive.js','studio.css','studio.js','xaips.js','channel.js','transfer.js','link.js','screen.js','models.js','presentation.js'];
+  assert.deepEqual(await h.caches.keys(), ['xass-shell-v22-inbox-1']);
+  const studio = ['archive.css','archive.js','studio.css','studio.js','inbox.css','inbox.js','xaips.js','channel.js','transfer.js','link.js','screen.js','models.js','presentation.js'];
   for (const asset of studio) {
-    const url = '/assets/miniapp-' + asset + '?v=' + (/^(studio|archive)\./.test(asset)?'0221':'0220');
+    const version=asset.startsWith('inbox.')?'0222':/^(studio|archive)\./.test(asset)?'0221':'0220';
+    const url = '/assets/miniapp-' + asset + '?v=' + version;
     assert(pageSource.includes('"' + url + '"'), 'studio asset not linked: ' + asset);
     assert.equal(await (await h.caches.match(url)).text(), 'cached:' + url);
   }

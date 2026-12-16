@@ -94,7 +94,8 @@ METRICS = {"processed", "archived", "skipped", "notices", "failures", "retry_sec
            "skip_connection_invalid_id", "skip_connection_invalid_reply", "skip_connection_ungranted",
            "skip_paused", "skip_before_enable", "skip_restricted", "skip_duplicate",
            "skip_no_content", "skip_unchanged", "menu_ready", "commands_ready", "menu_retries",
-           "live_cards", "summaries", "card_link_rejections"}
+           "live_cards", "summaries", "card_link_rejections",
+           "confirmed_notices", "refused_notices", "unknown_notices"}
 
 
 def payload(phase, **metrics):

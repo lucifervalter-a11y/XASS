@@ -39,7 +39,7 @@ public sealed partial class MainWindow
     private void OpenExchange(object sender, RoutedEventArgs args) => SelectDesktopPage("exchange");
     private async Task StudioWebAsync(string view)
     {
-        if (view is not ("link" or "models")) return;
+        if (view is not ("link" or "models" or "inbox-settings")) return;
         var result = await DesktopRequestAsync("desktop_miniapp");
         if (!Uri.TryCreate(DValue(result, "url"), UriKind.Absolute, out var url) || url.Scheme != "https"
             || url.UserInfo.Length != 0 || url.AbsolutePath != "/miniapp.php")

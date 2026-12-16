@@ -1,4 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
  <ItemGroup><Compile Include="../Xass.Native/Services/MusicPresentation.cs" Link="MusicPresentation.cs"/></ItemGroup>
+ <ItemGroup><Compile Include="../Xass.Native/Services/LocalMusicLibrary.cs" Link="LocalMusicLibrary.cs"/></ItemGroup>
 </Project>

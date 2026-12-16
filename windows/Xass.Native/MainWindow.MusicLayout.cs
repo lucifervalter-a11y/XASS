@@ -190,7 +190,7 @@ public sealed partial class MainWindow
         Grid.SetRow(queue,1);
         var queueBody=new Grid(); Grid.SetRow(queueBody,1); queue.Children.Add(queueBody);
         foreach(var view in new[]{musicLocalView,musicServerView}){view.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});view.RowDefinitions.Add(new RowDefinition{Height=star});view.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});queueBody.Children.Add(view);}
-        var localCaption=MusicEyebrow("НА КОМПЬЮТЕРЕ · ДО 40 ФАЙЛОВ"); musicCaption = localCaption;localCaption.Margin=new Thickness(2,0,0,3);musicLocalView.Children.Add(localCaption);
+        musicLocalView.Children.Add(LocalSearchBar());
         var localList=new Grid();localList.Children.Add(musicQueue);localList.Children.Add(musicQueueEmpty);Grid.SetRow(localList,1);musicLocalView.Children.Add(localList);
         musicLocalPlay=MusicButton("▶    Воспроизвести выбранное",async(_,_)=>await PlayLocalSelectionAsync());Grid.SetRow(musicLocalPlay,2);musicLocalView.Children.Add(musicLocalPlay);
         var search=new Grid{ColumnSpacing=8};search.ColumnDefinitions.Add(new ColumnDefinition{Width=star});search.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});search.Children.Add(musicSearch);

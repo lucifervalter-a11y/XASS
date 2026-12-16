@@ -46,4 +46,46 @@ Require(history.Observe("playing","a","Track","Artist",now),"returning to an ear
 for(int i=0;i<60;i++) history.Observe("playing","track-"+i,"Title "+i,"",now.AddMinutes(i));
 Require(history.Entries.Count==50 && history.Entries[0].Title=="Title 59" && history.Entries[^1].Title=="Title 10","bounded real session history");
 Require(new MusicSessionHistory().Entries.Count==0,"history is not fabricated or persisted across sessions");
+if (args.Contains("--local-counts"))
+{
+    var mine=LocalMusicLibrary.Discover(Environment.GetFolderPath(Environment.SpecialFolder.MyMusic),
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"XASS"), CancellationToken.None);
+    Console.WriteLine($"Local only: {mine.Paths.Count} tracks, {mine.Backups} XASS copies, {mine.Unavailable} unsupported");
+    return;
+}
+var probe=Directory.CreateTempSubdirectory("xass-music-scan-");
+try
+{
+    var music=probe.CreateSubdirectory("music");
+    var data=probe.CreateSubdirectory("XASS");
+    var archive=data.CreateSubdirectory("archive");
+    var replica=data.CreateSubdirectory("music-store").CreateSubdirectory(new string('e',64));
+    byte[] valid="ID3 verified music header"u8.ToArray();
+    File.WriteAllBytes(Path.Combine(archive.FullName,"excluded.mp3"),valid);
+    File.WriteAllBytes(Path.Combine(music.FullName,"bad.mp3"),new byte[16]);
+    for(int i=1;i<=53;i++)File.WriteAllBytes(Path.Combine(music.FullName,i+".MP3"),valid);
+    var digest=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(valid)).ToLowerInvariant();
+    string bin=Path.Combine(replica.FullName,digest+".bin");
+    File.WriteAllBytes(bin,valid);
+    File.WriteAllBytes(Path.Combine(replica.FullName,new string('d',64)+".bin"),valid);
+    var first=LocalMusicLibrary.Discover(music.FullName,data.FullName,CancellationToken.None);
+    Require(first.Paths.Count==53 && first.Paths.All(f=>!f.Contains("excluded")),"only music, no 40 track truncation");
+    Require(first.Backups==2 && first.Unavailable==1,"inventory without automatic copy");
+    var restored=await LocalMusicLibrary.RestoreAsync(data.FullName,CancellationToken.None);
+    Require(restored.Added==1 && restored.Skipped==1,"only complete checked replicas");
+    var again=await LocalMusicLibrary.RestoreAsync(data.FullName,CancellationToken.None);
+    Require(again.Added==0 && File.Exists(bin),"restore idempotent and source preserved");
+    var second=LocalMusicLibrary.Discover(music.FullName,data.FullName,CancellationToken.None);
+    Require(second.Paths.Count==54,"restored file is playable");
+    Require(!Directory.EnumerateFiles(data.FullName,"*.part",SearchOption.AllDirectories).Any(),"no abandoned temporary files");
+    using var cancel=new CancellationTokenSource();
+    cancel.Cancel();
+    try {LocalMusicLibrary.Discover(music.FullName,data.FullName,cancel.Token);Require(false,"discovery should cancel");}
+    catch(OperationCanceledException){Require(true,"discovery stopped");}
+}
+finally
+{
+    if(probe.Name.StartsWith("xass-music-scan-") && probe.Parent?.FullName==Path.TrimEndingDirectorySeparator(Path.GetTempPath()))
+        probe.Delete(true);
+}
 Console.WriteLine($"Music presentation tests passed: {checks} assertions.");

@@ -94,6 +94,7 @@ public sealed partial class MainWindow
             }
         };
         musicTimer.Start(); UpdateDesktopMusicControls();
+        RootGrid.Loaded += async (_, _) => await RefreshCollectionAsync();
     }
 
     private static bool IsMusicSliderKey(VirtualKey key) => key is VirtualKey.Left or VirtualKey.Right or VirtualKey.Up or VirtualKey.Down or VirtualKey.Home or VirtualKey.End or VirtualKey.PageUp or VirtualKey.PageDown;
@@ -117,6 +118,7 @@ public sealed partial class MainWindow
     {
         musicPageVisible = page == "music";
         if (!desktopMusicActive || !musicPageVisible) return;
+        _ = RefreshCollectionAsync();
         await PollDesktopMusicAsync();
         if (!musicCatalogLoaded && !musicCatalogBusy) await LoadDesktopCatalogAsync(0, musicSearch.Text.Trim(), "reset");
     }
@@ -173,7 +175,19 @@ public sealed partial class MainWindow
     }
     private async Task PlayLocalSelectionAsync()
     {
-        if (musicQueue.SelectedItem is MusicQueueRow row) await MusicActionAsync(new { action = "local_play", index = row.Index });
+        if (musicQueue.SelectedItem is not MusicQueueRow row) return;
+        if (row.Index >= 0)
+            await MusicActionAsync(new { action = "local_play", index = row.Index });
+        else
+        {
+            // Discovery never changes the bounded queue until Play.
+            var items=musicQueue.Items.OfType<MusicQueueRow>().Where(r=>r.Exists).ToList();
+            int first=items.FindIndex(r=>r.Path==row.Path);
+            if(first<0)return;
+            var paths=items.Skip(first).Concat(items.Take(first)).Take(40).Select(r=>r.Path).ToArray();
+            if(paths.Sum(p=>p.Length)>26000)paths=new[]{row.Path};
+            await MusicActionAsync(new { action="open", paths });
+        }
     }
     private async Task PlayCatalogSelectionAsync()
     {
@@ -249,6 +263,7 @@ public sealed partial class MainWindow
         string key = musicOwner + snap.GetProperty("track_id") + title + artist + snap.GetProperty("current_index");
         if (key != musicTrackKey) musicSeekDirty = false;
         musicTrackKey = key;
+        if (musicState is "playing" or "paused") StudioMusicCaption.Text = title;
         musicTitle.Text = title; musicArtist.Text = artist;
         musicArtist.Visibility = string.IsNullOrWhiteSpace(artist) ? Visibility.Collapsed : Visibility.Visible;
         OverviewTrack.Text = string.IsNullOrWhiteSpace(artist) ? title : $"{title} · {artist}";
@@ -269,9 +284,8 @@ public sealed partial class MainWindow
         string queueSignature = snap.GetProperty("queue").GetRawText();
         if (queueSignature != musicQueueSignature)
         {
-            string? selected = (musicQueue.SelectedItem as MusicQueueRow)?.Path;
             var queue = snap.GetProperty("queue").EnumerateArray().Select(r => new MusicQueueRow(r.GetProperty("index").GetInt32(), r.GetProperty("path").GetString() ?? "", r.GetProperty("title").GetString() ?? "", r.GetProperty("exists").GetBoolean())).ToList();
-            musicQueue.ItemsSource = queue; musicQueue.SelectedItem = queue.Find(r => r.Path == selected); musicQueueSignature = queueSignature;
+            queuedMusic = queue; musicQueueSignature = queueSignature; ApplyLocalFilter();
         }
         int? current = snap.GetProperty("track_id").ValueKind == JsonValueKind.Number ? snap.GetProperty("track_id").GetInt32() : null;
         foreach (var row in musicRows) row.Current = musicOwner == "agent" && row.Id == current;

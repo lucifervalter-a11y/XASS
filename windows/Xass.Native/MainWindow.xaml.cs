@@ -88,6 +88,7 @@ public sealed partial class MainWindow : Window
         InitializeXassAi();
         _ = DiscoverAssistantModelAsync();
         InitializeDesktopMusic();
+        OrganizeNavigation();
         InitializeAppearance();
     }
 
@@ -106,7 +107,8 @@ public sealed partial class MainWindow : Window
         AssistantPage.Visibility = page == "assistant" ? Visibility.Visible : Visibility.Collapsed;
         AppearancePage.Visibility = page == "appearance" ? Visibility.Visible : Visibility.Collapsed;
         PageTitle.Text = item.Content?.ToString() ?? "XASS";
-        PageTitle.Visibility = page is "music" or "assistant" ? Visibility.Collapsed : Visibility.Visible;
+        PageTitle.Visibility = page is "overview" or "music" or "assistant" ? Visibility.Collapsed : Visibility.Visible;
+        AnimatePage();
         OnDesktopNavigated(page);
         OnDesktopMusicNavigated(page);
         OnXassAiNavigated(page);
