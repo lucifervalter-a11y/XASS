@@ -5,6 +5,18 @@ on:
     branches:
       - codex/xass-update-channels
       - codex/xass-release-0.22.0
+      - preview/xass-0.22.0
+    paths:
+      - 'windows/**'
+      - 'pc_client/**'
+      - 'tests/**'
+      - 'app/**'
+      - 'assets/**'
+      - 'deploy/**'
+      - '*.php'
+      - 'requirements.txt'
+      - 'scripts/run_tests_isolated.py'
+      - '.github/workflows/windows-channel-release.yml'
   workflow_dispatch:
     inputs:
       expected_version:
@@ -28,7 +40,10 @@ env:
 
 jobs:
   regressions:
-    if: github.repository == 'lucifervalter-a11y/XASS' && startsWith(github.ref, 'refs/heads/codex/')
+    if: >-
+      github.repository == 'lucifervalter-a11y/XASS' &&
+      (startsWith(github.ref, 'refs/heads/codex/') ||
+      (github.ref == 'refs/heads/preview/xass-0.22.0' && github.event.repository.private == false))
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -43,14 +58,22 @@ jobs:
           cache-dependency-path: |
             requirements.txt
             pc_client/requirements.txt
+            deploy/recovery-requirements.txt
+            deploy/synology/bot-requirements.txt
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
       - name: Install complete regression support
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y php-cli xvfb xauth python3-tk ffmpeg libchromaprint-tools
-          python -m pip install -r requirements.txt -r pc_client/requirements.txt
+          python -m pip install -r deploy/recovery-requirements.txt -r pc_client/requirements.txt -r deploy/synology/bot-requirements.txt
+          dotnet build windows/Xaips.Tests/Xaips.Tests.csproj -c Release
+          echo "XASS_TEST_DOTNET=$(command -v dotnet)" >> "$GITHUB_ENV"
+          echo "XASS_TEST_DLL=$GITHUB_WORKSPACE/windows/Xaips.Tests/bin/Release/net8.0/Xaips.Tests.dll" >> "$GITHUB_ENV"
       - name: All Python modules in isolated processes without exclusions
         env:
           XASS_TEST_PHP: /usr/bin/php

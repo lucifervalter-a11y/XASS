@@ -25,6 +25,12 @@ class ReleaseCandidateIdentityTests(unittest.TestCase):
         self.assertNotIn('gh release create', workflow)
         version = json.loads((ROOT / 'pc_client/version.json').read_text())['version']
         self.assertIn('codex/xass-release-' + version, workflow)
+        self.assertIn('preview/xass-' + version, workflow)
+        self.assertIn('github.event.repository.private == false', workflow)
+        for check in ('deploy/recovery-requirements.txt', 'deploy/synology/bot-requirements.txt',
+                      'XASS_TEST_DOTNET=', 'XASS_TEST_DLL=', 'test_installer.ps1',
+                      'injected_failure_and_actual_rollback', 'both-directions-passed'):
+            self.assertIn(check, workflow)
 
 if __name__ == '__main__':
     unittest.main()
