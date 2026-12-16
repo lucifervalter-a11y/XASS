@@ -23,7 +23,9 @@ from gi.repository import Gio, GLib, Gtk, Gst
 
 def check(executable):
     assert sys.platform == "linux" and not sys.flags.optimize
-    probe = runpy.run_path(str(executable))
+    # GObject creates a type using the module's name. runpy's default
+    # '<run_path>' is not a valid GType prefix.
+    probe = runpy.run_path(str(executable), run_name="xass_studio_check")
     Gst.init(None)
     # No real audio sink on the temporary runner.
     factory = Gst.ElementFactory.find("fakesink")

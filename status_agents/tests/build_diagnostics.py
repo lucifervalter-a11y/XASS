@@ -19,6 +19,12 @@ def summarize(text):
             hint = j[1]+":"+j[2]+" "+j[3]
         elif e:
             hint = e[1]
+            if re.search(r"GType|type name|GObject|register.*type|could not create",line):
+                hint += " GObject type registration"
+        elif "android.useAndroidX" in line:
+            hint = "AndroidX flag required"
+        elif "AssertionError" in line or "AssertionFailedError" in line:
+            hint = "Assertion failed"
         elif re.search("No end of stream|could not play generated|cannot open files|GTK initialization failed|unrecognized file format|failed to link|cannot open display",line,re.I):
             hint = re.search("No end of stream|could not play generated|cannot open files|GTK initialization failed|unrecognized file format|failed to link|cannot open display",line,re.I)[0]
         elif re.match(r'^\s*(?:[> ]*(?:Could not (?:find|resolve|determine)|Cannot |Failed to |Execution failed for task|No matching variant|[a-zA-Z]+ version)|[^ ]*NativeSurfaceTest [>].*?FAILED|(?::\S+|A problem occurred) )',line):
