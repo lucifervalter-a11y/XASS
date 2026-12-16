@@ -79,8 +79,8 @@ public sealed partial class MainWindow
     }
     private void InitializeDesktopMusic()
     {
-        desktopMusicActive = true;
         BuildMusicWorkspace();
+        desktopMusicActive = true;
         musicTimer.Tick += async (_, _) =>
         {
             if (closed) return;
@@ -198,7 +198,9 @@ public sealed partial class MainWindow
     }
     private void UpdateDesktopMusicControls()
     {
-        if (musicOpen is null) return;
+        // SelectionChanged can fire while the library is being built, before
+        // BuildMusicTransport has assigned the playback buttons.
+        if (!desktopMusicActive) return;
         bool localAvailable = musicSnapshot is not JsonElement snap || snap.GetProperty("local_available").GetBoolean();
         musicOpen.IsEnabled = !musicBusy && localAvailable;
         musicLocalPlay.IsEnabled = !musicBusy && localAvailable && musicQueue.SelectedItem is MusicQueueRow;

@@ -34,14 +34,30 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Installed companion role/protocol checks failed.' }
         # Catch missing WinUI/runtime startup dependencies in the installed layout.
         # This is process initialization only, not visual/UI/audio acceptance.
-        $App = Start-Process -FilePath (Join-Path $InstallDir 'Xass.Native.exe') -WorkingDirectory $InstallDir -PassThru
+        $ProbeRoot = Join-Path $env:RUNNER_TEMP "XASS-boot-$Id-$Pass"
+        $PreviousRoot = $env:XASS_NATIVE_TEST_ROOT
+        $PreviousData = $env:XASS_DATA_ROOT
+        $App = $null
         try {
+            $env:XASS_NATIVE_TEST_ROOT = $ProbeRoot
+            $env:XASS_DATA_ROOT = Join-Path $ProbeRoot 'data'
+            $App = Start-Process -FilePath (Join-Path $InstallDir 'Xass.Native.exe') -WorkingDirectory $InstallDir -WindowStyle Hidden -PassThru
             Start-Sleep -Seconds 8
             $App.Refresh()
             if ($App.HasExited) { throw "Installed WinUI application exited during startup: $($App.ExitCode)" }
+            if (Test-Path -LiteralPath (Join-Path $ProbeRoot 'preferences\native-failure.txt')) {
+                throw 'WinUI reported a startup failure even though the process is still alive.'
+            }
+            if (Test-Path -LiteralPath (Join-Path $ProbeRoot 'data\config.json')) {
+                throw 'The isolated WinUI probe unexpectedly created pairing data.'
+            }
         } finally {
-            if (-not $App.HasExited) { $App.Kill($true); $App.WaitForExit() }
-            $App.Dispose()
+            $env:XASS_NATIVE_TEST_ROOT = $PreviousRoot
+            $env:XASS_DATA_ROOT = $PreviousData
+            if ($App) {
+                if (-not $App.HasExited) { $App.Kill($true); $App.WaitForExit() }
+                $App.Dispose()
+            }
         }
     }
     & python -I -X utf8 -B (Join-Path $PSScriptRoot 'test_installed_updater.py') --installed $InstallDir --installer $Installer --report (Join-Path (Split-Path -Parent $PSScriptRoot) 'artifacts\windows-native-smoke.json')
