@@ -12,18 +12,27 @@
 <p align="center">
   <a href="https://redvps.site">Сайт</a> ·
   <a href="https://redvps.site/miniapp.php">Mini App</a> ·
-  <a href="https://github.com/lucifervalter-a11y/XASS/releases/download/agent-latest/XASS-Setup.exe">Скачать для Windows</a> ·
-  <a href="https://github.com/lucifervalter-a11y/XASS/releases/download/ios-latest/XASS-unsigned.ipa">Скачать IPA (нужна подпись)</a> ·
+  <a href="./windows/README.md">Windows Preview</a> ·
+  <a href="./APPLE-PREVIEW.md">Сборка IPA и macOS</a> ·
   <a href="./docs/OPERATIONS.md">Документация</a>
 </p>
 
 <p align="center">
-  <img alt="Server 0.21.0" src="https://img.shields.io/badge/server-0.21.0-3b82f6?style=flat-square">
-  <img alt="Windows agent 0.21.0" src="https://img.shields.io/badge/Windows_agent-0.21.0-2563eb?style=flat-square&logo=windows11&logoColor=white">
+  <img alt="XASS 0.22.0 Preview" src="https://img.shields.io/badge/XASS-0.22.0_Preview-3b82f6?style=flat-square">
   <img alt="Python 3.11+" src="https://img.shields.io/badge/Python-3.11+-111827?style=flat-square&logo=python&logoColor=white">
   <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-async-059669?style=flat-square&logo=fastapi&logoColor=white">
   <img alt="Telegram Mini App" src="https://img.shields.io/badge/Telegram-Mini_App-229ED9?style=flat-square&logo=telegram&logoColor=white">
 </p>
+
+## 0.22.0 Preview
+
+Здесь исходники тестовой версии. Кнопки установщиков в общих [Releases](https://github.com/lucifervalter-a11y/XASS/releases) относятся к опубликованным сборкам: проверяйте версию и канал. Отправка кода в эту ветку не обновляет сервер и не раздаёт клиентам новую версию автоматически.
+
+- [Telegram и Mini App](./deploy/synology/XASS-022.md): карточки удалений и правок, подключение второго своего аккаунта, диагностика, резервирование и подготовка Discord. Для проверки бота отправьте новое `/diagnostics` в личку. `/grant` сам по себе не даёт доступ к архиву.
+- [Windows Native Test](./windows/README.md): WinUI 3, очередь и поиск музыки. «Обновления» → «Получать обновления» → «Бета» или «Релиз». Для повторной привязки используйте «Инструменты» → «Агенты» → «Добавить ПК» в Mini App, затем «Подключение» в Windows. Не публикуйте код. Профиль связи может быть общим с основной версией.
+- [iOS и macOS](./APPLE-PREVIEW.md): [сборки ветки в Actions](https://github.com/lucifervalter-a11y/XASS/actions/workflows/apple-preview.yml). Успешный запуск хранит артефакт 5 дней. Для установки IPA требуется подпись приложения и виджета. Клиент Mac не нотарифицирован.
+- [Android, macOS и Linux](./status_agents/README.md): локальная очередь и добровольный статус устройства. [Монитор Linux-сервера](./status_agents/server/README.md) — отдельная программа, не агент удалённого управления.
+- [Hermes на Synology](./deploy/synology/hermes-chat/README.md) и Ollama требуют настройки. Само наличие пункта меню не означает, что генерация ответов или Discord Voice подключены.
 
 ## Что такое XASS
 
@@ -37,7 +46,7 @@ XASS объединяет персонального Telegram Business‑бот�
   <tr>
     <td colspan="2" align="center">
       <img src="./docs/assets/xass-desktop-overview.png" alt="XASS Desktop Agent для Windows" width="100%">
-      <br><sub><b>Предыдущий интерфейс XASS для Windows 0.15</b> — архивный реальный снимок безопасного режима предпросмотра. Текущий интерфейс 0.21 описан ниже и собирается установщиком из Releases.</sub>
+      <br><sub><b>Предыдущий интерфейс XASS для Windows 0.15</b> — архивный реальный снимок безопасного режима предпросмотра. Обновлённый Native Test 0.22.0 собирается отдельно.</sub>
     </td>
   </tr>
   <tr>
@@ -58,7 +67,7 @@ XASS объединяет персонального Telegram Business‑бот�
   <br><sub>Архивный пример браузерного музыкального интерфейса 0.16 с беззвучными тестовыми файлами; это не снимок нативного плеера 0.21. <a href="./docs/MUSIC_PLAYER.md">Как пользоваться музыкой</a></sub>
 </p>
 
-### Нативный iPhone · 0.21
+### Нативный iPhone · архивные снимки 0.21
 
 <p align="center">
   <img src="https://github.com/lucifervalter-a11y/XASS/releases/download/ios-latest/iOS-native-library.png" alt="Нативная SwiftUI-библиотека XASS" width="280">
@@ -75,10 +84,10 @@ XASS объединяет персонального Telegram Business‑бот�
 | Mini App | Единый центр состояния, агенты, Screenshot, безопасные файлы, Clipboard, Timeline, Rules, уведомления, аудит, переписки и управление сайтом |
 | Windows | Нативное приложение, автозапуск, CPU/RAM/Disk, снимок экрана по запросу, ограниченный файловый доступ, Clipboard, локальный архив и автообновления |
 | iPhone / PWA | Вход и подтверждение опасных действий через Face ID / Passkey, установка на экран «Домой» |
-| iPhone / native 0.21 | Пять SwiftUI-вкладок: Главная, Музыка, Сайт, Инструменты, Погода; AVPlayer, альбомы, исполнители, синхронные тексты, нативный вход и управление ПК без WebView |
+| iPhone / native 0.22 Preview | Пять SwiftUI-вкладок: Главная, Музыка, Сайт, Инструменты, Погода; AVPlayer, альбомы, исполнители, синхронные тексты, нативный вход и управление ПК без WebView |
 | Публичный сайт | Профиль, проекты, цитаты, аватары, контакты, погода и музыка с раздельными зонами интерфейса |
 | Backend | FastAPI, heartbeat, PostgreSQL/SQLite, очередь команд, экспорт, резервные копии и контроль состояния сервисов |
-| XASS AI | Планируемый локальный агент; UI-заготовки существуют, но production transport и телефонное подключение пока не завершены |
+| XASS AI | Вопросы, сводка, черновик ответа и задачи по выбранному тексту. Внешний провайдер и локальные модели по умолчанию отключены |
 | Мульти-темы | 6 тем оформления (Cyber OLED, Tokyo Night, Nordic Frost, Matrix, Sunset Amber, Liquid Glass) с независимым выбором акцентного цвета без FOUC |
 
 ### Управление компьютерами
@@ -111,7 +120,7 @@ XASS объединяет персонального Telegram Business‑бот�
 - Выбор «этот телефон» или Windows‑агент 0.16+: конкретные WASAPI‑выходы, отдельная громкость XASS. M4A на ПК не декодируется; используйте MP3/WAV. Поддержка форматов браузером/iOS зависит от его декодеров.
 - На сайте можно слушать текущую **явно опубликованную** композицию. Личная библиотека закрыта, отключение трансляции отзывает публичный доступ. Уже переданные посетителю байты отозвать невозможно.
 - Звук в голосовой Discord передаётся через **установленное пользователем виртуальное аудиоустройство**: выход выбирается в XASS, соответствующий вход — в Discord. XASS не подключается сам к каналу и не изменяет настройки Discord.
-- Нативное [iOS-приложение 0.21](./ios/README.md): SwiftUI-экраны, нативная привязка, редактор сайта, инструменты и погода. Фоновый AVPlayer, локальные загрузки, AirPlay, Face ID или системный код. Встроенные веб-страницы удалены. [IPA требует собственной подписи](./ios/UNSIGNED.md).
+- Нативное [iOS-приложение 0.22 Preview](./ios/README.md): SwiftUI-экраны, нативная привязка, редактор сайта, инструменты и погода. Фоновый AVPlayer, локальные загрузки, AirPlay, Face ID или системный код. Встроенные веб-страницы удалены. [IPA требует собственной подписи](./ios/UNSIGNED.md).
 - Альбомы и исполнители группируются по метаданным ваших файлов. Плеер использует цвета реальной обложки; тексты берутся из аудиотегов, а строки LRC/SYLT с временными метками следуют за позицией. Без встроенного текста показывается честное пустое состояние, не выдуманные слова песни.
 - Музыку можно отправить владельцем в личный чат бота: аудио, несколько файлов или ZIP. Повторы проверяются по содержимому, очередность файлов сохраняется, очередь импорта переживает рестарт. ZIP также принимается через Mini App/iPhone; крупные файлы отправляйте там, поскольку Telegram Bot API ограничивает скачивание 20 МиБ.
 - Переключение между iPhone и ПК передаёт позицию только после подтверждения остановки прежнего плеера. Команды другому iPhone имеют срок 30 секунд; спящий iPhone нужно открыть, фальшивое подтверждение не показывается.
@@ -175,7 +184,7 @@ flowchart LR
 
 ### Windows‑клиент
 
-Скачайте актуальный установщик: **[XASS‑Setup.exe](https://github.com/lucifervalter-a11y/XASS/releases/download/agent-latest/XASS-Setup.exe)**.
+Опубликованный классический агент Windows (не Native Test 0.22): **[XASS‑Setup.exe](https://github.com/lucifervalter-a11y/XASS/releases/download/agent-latest/XASS-Setup.exe)**.
 
 После установки откройте в Mini App раздел `Агенты → Подключить ПК`, скачайте файл подключения и импортируйте его в XASS. Адрес сервера и одноразовый ключ уже находятся внутри файла.
 
