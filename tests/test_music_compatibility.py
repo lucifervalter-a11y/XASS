@@ -1,8 +1,10 @@
 from pathlib import Path
 import hashlib
+import os
 import shutil
 import subprocess
 import tempfile
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -21,6 +23,56 @@ class CompatibilityTests(unittest.TestCase):
         self.file = self.root / ("a" * 32 + ".wav")
         self.file.write_bytes(silent_wav())
         self.track = SimpleNamespace(storage_name=self.file.name, sha256=hashlib.sha256(self.file.read_bytes()).hexdigest(), mime="audio/wav")
+
+    def test_slim_image_passes_compatible_wav_without_subprocess(self):
+        with patch.object(compat.shutil, "which", return_value=None), \
+                patch.object(compat.subprocess, "Popen", side_effect=AssertionError("not needed")):
+            codec, seconds = compat.probe_codec(self.file)
+            self.assertEqual(codec, "pcm_s16le")
+            self.assertAlmostEqual(seconds, 5)
+            self.assertEqual(compat.prepare(self.root, self.track, [codec])["path"], self.file)
+            self.file.write_bytes(b"not audio")
+            with self.assertRaises(HTTPException) as error:
+                compat.probe_codec(self.file)
+            self.assertEqual(error.exception.status_code, 415)
+
+    def test_explicit_decoder_is_not_redirected_to_path(self):
+        for bad in ("ffmpeg", str(self.root / "missing")):
+            with patch.dict(compat.os.environ, {"XASS_FFMPEG":bad}), \
+                    patch.object(compat.shutil, "which", side_effect=AssertionError("no fallback")):
+                self.assertIsNone(compat.ffmpeg_executable())
+
+    @unittest.skipUnless(os.environ.get("XASS_SLIM_TEST_CODEC") or shutil.which("ffmpeg"), "ffmpeg not installed")
+    def test_slim_image_pass_through_and_conversion_without_ffprobe(self):
+        from app.services.music_curation import measured_silence
+        tool = str(Path(os.environ.get("XASS_SLIM_TEST_CODEC") or shutil.which("ffmpeg")).resolve())
+        for i, (encoder, codec, suffix) in enumerate((
+                ("aac", "aac", "m4a"), ("alac", "alac", "m4a"), ("libopus", "opus", "ogg"),
+                ("libvorbis", "vorbis", "ogg"), ("libmp3lame", "mp3", "mp3"), ("flac", "flac", "flac")), 1):
+            with self.subTest(codec=codec):
+                source = self.root / (f"{i:032x}." + suffix)
+                subprocess.run([tool, "-nostdin", "-v", "error", "-f", "lavfi", "-i",
+                    "sine=frequency=600:sample_rate=48000:duration=2", "-c:a", encoder, str(source)],
+                    check=True, timeout=20, stdin=subprocess.DEVNULL, capture_output=True)
+                before = source.read_bytes()
+                track = SimpleNamespace(storage_name=source.name, sha256=hashlib.sha256(before).hexdigest(),
+                                        mime="audio/unknown")
+                with patch.dict(compat.os.environ, {"XASS_FFMPEG":tool}), \
+                        patch.object(compat.shutil, "which", return_value=None):
+                    actual, seconds = compat.probe_codec(source)
+                    self.assertEqual(actual, codec)
+                    self.assertAlmostEqual(seconds, 2, delta=.15)
+                    self.assertEqual(compat.prepare(self.root, track, [codec])["path"], source)
+                    bounds = measured_silence(source, seconds, deadline=time.monotonic() + 15)
+                    self.assertEqual(bounds["status"], "measured")
+                    self.assertAlmostEqual(bounds["effective_duration"], 2, delta=.15)
+                    target = "flac" if codec != "flac" else "mp3"
+                    result = compat.prepare(self.root, track, [target])
+                    final, length = compat.probe_codec(result["path"])
+                    self.assertEqual(final, target)
+                    self.assertAlmostEqual(length, seconds, delta=.15)
+                    self.assertEqual(result["variant"], target)
+                    self.assertEqual(source.read_bytes(), before)
 
     def test_actual_codec_not_extension_selects_conversion(self):
         with patch.object(compat, "probe_codec", return_value=("aac", 2)), patch.object(compat.shutil, "which", return_value=None):

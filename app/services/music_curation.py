@@ -26,6 +26,7 @@ import mutagen
 from app.services.music_artwork import (_BoundedReader, _cached_artwork, _embedded_candidates,
                                       _no_link, CACHE_VERSION, MAX_SOURCE_BYTES)
 from app.services.music_library import track_path
+from app.services.music_compatibility import INPUT_FORMATS, ffmpeg_executable
 from app.services.music_lyrics import _from_tags
 
 MAX_AUDIT_TRACKS = 20
@@ -120,7 +121,7 @@ def measured_silence(path, duration, *, deadline):
             last = audio.readframes(edge_frames)
             measured_duration = count / rate
     except (OSError, EOFError, wave.Error):
-        executable = shutil.which("ffmpeg")
+        executable = ffmpeg_executable()
         if not executable:
             return {"status": "decoder_unavailable"}
         decoded = []
@@ -130,6 +131,7 @@ def measured_silence(path, duration, *, deadline):
                 return {"status": "budget_exhausted"}
             try:
                 result = subprocess.run([executable, "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe",
+                    "-format_whitelist", INPUT_FORMATS,
                     "-ss", str(offset), "-i", str(path), "-t", str(window), "-vn", "-ac", "1", "-ar", "8000",
                     "-f", "s16le", "pipe:1"], capture_output=True, timeout=min(3, remaining),
                     creationflags=0x08000000 if os.name == "nt" else 0)

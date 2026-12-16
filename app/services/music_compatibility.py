@@ -9,6 +9,7 @@ import asyncio
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import re
 import shutil
@@ -42,10 +43,67 @@ def _checked_input(root, track):
     return path
 
 
+def ffmpeg_executable():
+    """The offline DSM image pins an executable outside PATH in nas.setup()."""
+    configured = os.environ.get("XASS_FFMPEG")
+    if not configured:
+        return shutil.which("ffmpeg")
+    tool = Path(configured)
+    # A bad explicit selection is not permission to search for another tool.
+    if not tool.is_absolute() or tool.is_symlink() or not tool.is_file() or not os.access(tool, os.X_OK):
+        return None
+    return str(tool)
+
+
+def _probe_container(path):
+    """Read bounded metadata when the image has no separate ffprobe binary."""
+    import mutagen
+    from mutagen.flac import FLAC
+    from mutagen.mp3 import MP3
+    from mutagen.mp4 import MP4
+    from mutagen.oggopus import OggOpus
+    from mutagen.oggvorbis import OggVorbis
+    from mutagen.wave import WAVE
+    from app.services.music_artwork import _BoundedReader
+
+    try:
+        # Never rely on extension/MIME for a compatible-file decision.
+        with path.open("rb") as stream:
+            audio = mutagen.File(_BoundedReader(stream), options=(MP3, WAVE, FLAC, MP4, OggVorbis, OggOpus))
+        if audio is None:
+            raise ValueError("unrecognized audio")
+        info = audio.info
+        seconds = float(info.length)
+        if not math.isfinite(seconds) or not 0 < seconds <= 86400:
+            raise ValueError("duration")
+        if isinstance(audio, MP3) and info.layer == 3:
+            codec = "mp3"
+        elif isinstance(audio, WAVE):
+            codec = {(1, 8): "pcm_u8", (1, 16): "pcm_s16le", (1, 24): "pcm_s24le",
+                     (1, 32): "pcm_s32le", (3, 32): "pcm_f32le"}.get((info.audio_format, info.bits_per_sample))
+        elif isinstance(audio, FLAC):
+            codec = "flac"
+        elif isinstance(audio, OggVorbis):
+            codec = "vorbis"
+        elif isinstance(audio, OggOpus):
+            codec = "opus"
+        elif isinstance(audio, MP4):
+            value = (info.codec or "").lower()
+            codec = "aac" if value.startswith("mp4a.40.") else "alac" if value == "alac" else None
+        else:
+            codec = None
+        if not codec:
+            raise ValueError("unsupported codec")
+        return codec, seconds
+    except (mutagen.MutagenError, OSError, AttributeError, ArithmeticError, TypeError, ValueError,
+            KeyError, IndexError, EOFError):
+        raise HTTPException(415, "Не удалось проверить кодек аудиофайла") from None
+
+
 def probe_codec(path):
     executable = shutil.which("ffprobe")
     if not executable:
-        raise HTTPException(503, "На сервере не установлен ffprobe для проверки аудиоформата")
+        return _probe_container(path)
     try:
         process = subprocess.Popen([executable, "-v", "error", "-protocol_whitelist", "file,pipe",
             "-format_whitelist", INPUT_FORMATS, "-select_streams", "a:0", "-show_entries",
@@ -133,7 +191,7 @@ def prepare(root: Path, track, supported: list[str], *, forced_codec=""):
         if target.is_symlink():
             raise HTTPException(503, "Кэш совместимого аудио недоступен")
         if not target.is_file():
-            executable = shutil.which("ffmpeg")
+            executable = ffmpeg_executable()
             if not executable:
                 raise HTTPException(503, "На сервере не установлен ffmpeg для подготовки аудио")
             _prune(directory, target)

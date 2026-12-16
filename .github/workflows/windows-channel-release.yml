@@ -74,6 +74,17 @@ jobs:
           dotnet build windows/Xaips.Tests/Xaips.Tests.csproj -c Release
           echo "XASS_TEST_DOTNET=$(command -v dotnet)" >> "$GITHUB_ENV"
           echo "XASS_TEST_DLL=$GITHUB_WORKSPACE/windows/Xaips.Tests/bin/Release/net8.0/Xaips.Tests.dll" >> "$GITHUB_ENV"
+      - name: Verify the exact offline NAS decoder for the no-ffprobe tests
+        working-directory: ${{ runner.temp }}
+        run: |
+          python -m pip download --only-binary=:all: --no-deps imageio-ffmpeg==0.6.0
+          wheel=imageio_ffmpeg-0.6.0-py3-none-manylinux2014_x86_64.whl
+          echo "c7e46fcec401dd990405049d2e2f475e2b397779df2519b544b8aab515195282  $wheel" | sha256sum --check
+          unpacked="$RUNNER_TEMP/ffmpeg-linux-x86_64-v7.0.2"
+          unzip -p "$wheel" imageio_ffmpeg/binaries/ffmpeg-linux-x86_64-v7.0.2 > "$unpacked"
+          echo "e7e7fb30477f717e6f55f9180a70386c62677ef8a4d4d1a5d948f4098aa3eb99  $unpacked" | sha256sum --check
+          chmod 700 "$unpacked"
+          echo "XASS_SLIM_TEST_CODEC=$unpacked" >> "$GITHUB_ENV"
       - name: All Python modules in isolated processes without exclusions
         env:
           XASS_TEST_PHP: /usr/bin/php
