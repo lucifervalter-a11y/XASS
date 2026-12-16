@@ -16,7 +16,7 @@ concurrency:
 jobs:
   preview:
     if: github.repository == 'lucifervalter-a11y/XASS' && github.event.repository.private == false
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 57
     steps:
       - uses: actions/checkout@v6
