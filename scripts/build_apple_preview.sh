@@ -64,7 +64,8 @@ done
 macapp="$out/XASS.app"
 mkdir -p "$macapp/Contents/MacOS" "$macapp/Contents/Resources" "$out/XASS.iconset"
 lipo -create "$out/XASS-arm64" "$out/XASS-x86_64" -output "$macapp/Contents/MacOS/XASSMacStatus"
-lipo -verify_arch arm64 x86_64 "$macapp/Contents/MacOS/XASSMacStatus"
+architectures="$(lipo -archs "$macapp/Contents/MacOS/XASSMacStatus")"
+[[ " $architectures " == *" arm64 "* && " $architectures " == *" x86_64 "* ]] || exit 1
 cp "$package/PreviewInfo.plist" "$macapp/Contents/Info.plist"
 plutil -lint "$macapp/Contents/Info.plist"
 for edge in 16 32 128 256 512; do
