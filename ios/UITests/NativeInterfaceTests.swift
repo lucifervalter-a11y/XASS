@@ -30,8 +30,10 @@ final class NativeInterfaceTests: XCTestCase {
         XCTAssertTrue(app.buttons["nativePlayAll"].exists)
         XCTAssertTrue(app.buttons["nativeShuffleAll"].exists)
         capture(app, "Native-Library")
-        app.buttons["Избранное"].tap()
-        XCTAssertTrue(app.buttons["track-1"].exists)
+        let favorites = app.buttons["nativeFavorites"]
+        XCTAssertTrue(favorites.waitForExistence(timeout: 5))
+        favorites.tap()
+        XCTAssertTrue(app.buttons["track-1"].waitForExistence(timeout: 5))
         waitForDisappearance(app.buttons["track-2"])
         app.buttons["Все"].tap()
         XCTAssertTrue(app.buttons["track-2"].waitForExistence(timeout: 5))
@@ -44,9 +46,33 @@ final class NativeInterfaceTests: XCTestCase {
         studio.tap()
         XCTAssertTrue(app.buttons["Заблокировать экран"].waitForExistence(timeout: 5))
         capture(app, "Native-Device")
-        app.buttons["Заблокировать экран"].tap()
-        XCTAssertTrue(app.buttons["Отмена"].waitForExistence(timeout: 3))
-        app.buttons["Отмена"].tap()
+        let lock = app.buttons["Заблокировать экран"]
+        XCTAssertTrue(lock.isHittable && lock.isEnabled)
+        lock.tap()
+        let cancel = app.alerts.buttons["Отмена"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        cancel.tap()
+        waitForDisappearance(app.alerts.firstMatch)
+        XCTAssertTrue(lock.isEnabled)
+        XCTAssertEqual(app.webViews.count, 0)
+    }
+
+    @MainActor func testLibraryCanSwitchBetweenRecentsSongsAndDownloads() throws {
+        let app = launch(screen: "library")
+        let songs = app.buttons["nativeSongs"]
+        XCTAssertTrue(songs.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Недавно добавленные"].exists)
+        XCTAssertTrue(app.buttons["track-1"].exists)
+        songs.tap()
+        let root = app.buttons["nativeLibraryReturn"]
+        XCTAssertTrue(root.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["track-1"].exists)
+        XCTAssertTrue(app.buttons["track-2"].exists)
+        root.tap()
+        let downloaded = app.buttons["nativeDownloaded"]
+        XCTAssertTrue(downloaded.waitForExistence(timeout: 5))
+        downloaded.tap()
+        XCTAssertTrue(app.navigationBars["Загрузки"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.webViews.count, 0)
     }
 

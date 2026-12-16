@@ -69,6 +69,7 @@ enum NativeEnrichmentPresentation {
     private var title: String { store.tracks.first { $0.id == trackID }?.title ?? (store.currentTrack?.id == trackID ? store.currentTrack?.title : nil) ?? "Песня" }
     var body: some View {
         Form {
+            transcriptionSection
             Section {
                 HStack(spacing: 14) {
                     TrackArtwork(store: store, trackID: trackID).frame(width: 64, height: 64)
@@ -116,7 +117,6 @@ enum NativeEnrichmentPresentation {
                 }
             }
             PCTranscriptionSection(store: store, trackID: trackID, forceTimings: needsPCTimings)
-            transcriptionSection
             if let message = message { Section { Text(message).font(.callout).textSelection(.enabled) } }
             Section("Источники и оригинал") {
                 let provenance = info["provenance"] as? [[String: Any]] ?? []
@@ -144,9 +144,20 @@ enum NativeEnrichmentPresentation {
 
     private var transcriptionSection: some View {
         Section {
-            DisclosureGroup("Другой способ: расшифровать на iPhone", isExpanded: $showPhoneTranscription) {
-                phoneTranscription
-            }.accessibilityIdentifier("phoneTranscriptionDisclosure")
+            Button {
+                showPhoneTranscription.toggle()
+            } label: {
+                HStack {
+                    Label("Расшифровать на iPhone", systemImage: "waveform")
+                    Spacer()
+                    Image(systemName: showPhoneTranscription ? "chevron.up" : "chevron.down")
+                        .font(.footnote.weight(.semibold)).accessibilityHidden(true)
+                }
+                .contentShape(Rectangle())
+            }
+            .accessibilityValue(showPhoneTranscription ? "Развёрнуто" : "Свёрнуто")
+            .accessibilityIdentifier("phoneTranscriptionDisclosure")
+            if showPhoneTranscription { phoneTranscription }
         }
     }
 

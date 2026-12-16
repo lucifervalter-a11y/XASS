@@ -151,7 +151,8 @@ import UniformTypeIdentifiers
                                  selectedTrack: $selectedTrack, editingPlaylist: $editingPlaylist, playlistToEdit: $playlistToEdit,
                                  collectionRoute: $collectionRoute)
                 .equatable()
-                .navigationTitle("Музыка")
+                .navigationTitle("Медиатека")
+                .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Поиск")
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) { NavigationLink { NativeDownloadsView(store: store, audio: store.audio) } label: { Image(systemName: "arrow.down.circle") }.accessibilityLabel("Загрузки") }
                     ToolbarItem(placement: .topBarTrailing) { Button { importFiles = true } label: { Image(systemName: "plus").font(.title2) }.disabled(!store.authorized).accessibilityLabel("Добавить музыку") }
@@ -168,7 +169,13 @@ import UniformTypeIdentifiers
                     store.run { await store.searchLibrary(query: query, favorite: value == "favorites") }
                 }
                 .onDisappear { searchTask?.cancel() }
-                .navigationDestination(item: $collectionRoute) { route in NativeCollectionLibrary(store: store, kind: route == "albums" ? .album : .artist) }
+                .navigationDestination(item: $collectionRoute) { route in
+                    if route == "downloads" {
+                        NativeDownloadsView(store: store, audio: store.audio)
+                    } else {
+                        NativeCollectionLibrary(store: store, kind: route == "albums" ? .album : .artist)
+                    }
+                }
                 .overlay { if store.loading && store.tracks.isEmpty { ProgressView() } }
                 .sheet(item: $selectedTrack) { track in NativeTrackActions(store: store, track: track) }
                 .sheet(isPresented: $editingPlaylist) { NativePlaylistEditor(store: store, playlist: playlistToEdit) }
@@ -235,18 +242,118 @@ private struct NativeLibraryBrowser: View, Equatable {
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.snapshot == rhs.snapshot }
     private var rows: [LibraryTrack] { snapshot.rows }
 
+    @State private var songs = false
+    @State private var scrolledArtworkID: Int?
+    @Environment(\.dynamicTypeSize) private var textSize
+
     var body: some View {
+        Group {
+            if LibraryLanding.usesGrid(filter: snapshot.filter, query: snapshot.query, songs: songs) {
+                landing
+            } else {
+                songBrowser
+            }
+        }
+        .refreshable { await store.refresh() }
+    }
+
+    private var landing: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                if !snapshot.authorized { NativeLoginPrompt(store: store) }
+                if snapshot.error != nil || snapshot.notice != nil ||
+                   snapshot.transferFailure != nil || snapshot.canRecoverPlayback {
+                    NativeMessage(store: store)
+                }
+                if snapshot.isMusicImporting || snapshot.hasImportResults {
+                    Button { importFiles = true } label: {
+                        if snapshot.isMusicImporting { NativeMusicImportStatus(store: store) }
+                        else { Label("Результат импорта", systemImage: "tray.full") }
+                    }
+                    .accessibilityIdentifier("musicImportStatus")
+                }
+                LibraryDirectory(filter: $filter, route: $collectionRoute, songs: $songs)
+                if !rows.isEmpty {
+                    recentHeading
+                    covers
+                    if snapshot.libraryLoadingMore {
+                        ProgressView().frame(maxWidth: .infinity)
+                    } else if snapshot.libraryHasMore {
+                        Button("Показать ещё") { store.run { await store.loadMoreTracks() } }
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .accessibilityIdentifier("nativeLibraryMore")
+                    }
+                } else if snapshot.authorized && !snapshot.loading {
+                    ContentUnavailableView {
+                        Label("Ваша музыка — здесь", systemImage: "music.note")
+                    } description: {
+                        Text("Добавьте аудиофайл или ZIP из приложения «Файлы».")
+                    } actions: {
+                        Button("Выбрать файлы") { importFiles = true }.buttonStyle(.bordered)
+                    }
+                }
+            }
+            .padding(.horizontal, 20).padding(.bottom, 24)
+            .frame(maxWidth: 850).frame(maxWidth: .infinity)
+        }
+        .background(Color.black)
+        .scrollPosition(id: $scrolledArtworkID, anchor: .top)
+        .accessibilityIdentifier("nativeLibraryLanding")
+    }
+
+    private var recentHeading: some View {
+        let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+        return layout {
+            Text("Недавно добавленные").font(.title2.bold())
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityAddTraits(.isHeader)
+            HStack(spacing: 4) {
+                Button { store.run { try await store.playAll(rows, shuffled: false) } } label: {
+                    Image(systemName: "play.fill").frame(width: 44, height: 44)
+                        .background(.white, in: Circle()).foregroundStyle(.black)
+                }
+                .accessibilityLabel("Слушать всё").accessibilityIdentifier("nativePlayAll")
+                Button { store.run { try await store.playAll(rows, shuffled: true) } } label: {
+                    Image(systemName: "shuffle").frame(width: 44, height: 44)
+                        .background(.white.opacity(0.13), in: Circle()).foregroundStyle(.white)
+                }
+                .accessibilityLabel("Перемешать").accessibilityIdentifier("nativeShuffleAll")
+            }.buttonStyle(MusicPressStyle()).disabled(snapshot.busy)
+        }
+    }
+
+    private var covers: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: textSize.isAccessibilitySize ? 245 : 129),
+                                      spacing: 14, alignment: .top)], spacing: 18) {
+            ForEach(rows) { track in
+                LibraryArtworkTile(store: store, track: track, busy: snapshot.busy,
+                    listen: { store.run { try await store.play(track, rows: rows) } },
+                    actions: { selectedTrack = track })
+                    .id(track.id)
+                    .onAppear {
+                        if track.id == rows.last?.id { store.run { await store.loadMoreTracks() } }
+                    }
+            }
+        }
+        .scrollTargetLayout()
+    }
+
+    private var songBrowser: some View {
         List {
+            if snapshot.query.isEmpty {
+                Button {
+                    songs = false
+                    filter = "all"
+                } label: { Label("Медиатека", systemImage: "chevron.left") }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Color.pink)
+                    .accessibilityIdentifier("nativeLibraryReturn")
+                    .listRowBackground(Color.clear).listRowSeparator(.hidden)
+            }
             if !snapshot.authorized {
                 NativeLoginPrompt(store: store).listRowBackground(Color.clear).listRowSeparator(.hidden)
             }
             if snapshot.error != nil || snapshot.notice != nil || snapshot.transferFailure != nil || snapshot.canRecoverPlayback { NativeMessage(store: store).listRowBackground(Color.clear).listRowSeparator(.hidden) }
-            HStack(spacing: 12) {
-                // Multiple NavigationLinks in one List row activate together on iOS.
-                // A single destination binding gives each explicit button one route.
-                Button { collectionRoute = "albums" } label: { Label("Альбомы", systemImage: "square.stack").frame(maxWidth: .infinity) }.buttonStyle(.bordered).accessibilityIdentifier("nativeAlbums")
-                Button { collectionRoute = "artists" } label: { Label("Исполнители", systemImage: "person.crop.circle").frame(maxWidth: .infinity) }.buttonStyle(.bordered).accessibilityIdentifier("nativeArtists")
-            }.font(.subheadline.weight(.medium)).listRowBackground(Color.clear).listRowSeparator(.hidden)
             Picker("Библиотека", selection: $filter) {
                 Text("Все").tag("all"); Text("Избранное").tag("favorites"); Text("Плейлисты").tag("playlists")
             }.pickerStyle(.segmented).listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 12, trailing: 16)).listRowBackground(Color.clear).listRowSeparator(.hidden)
@@ -293,8 +400,6 @@ private struct NativeLibraryBrowser: View, Equatable {
             }
         }.listStyle(.plain).scrollContentBackground(.hidden).background(XASSStyle.background)
             .scrollPosition(id: $scrolledTrackID, anchor: .top)
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Поиск")
-            .refreshable { await store.refresh() }
     }
 }
 

@@ -28,6 +28,17 @@ final class NativeMusicPresentationTests: XCTestCase {
         XCTAssertEqual(groups[1].tracks.map(\.id), [3])
         XCTAssertNotEqual(groups[0].id, groups[1].id)
     }
+    func testLibraryLandingAlwaysKeepsSearchAndPlaylistsInTheCompactList() {
+        XCTAssertTrue(LibraryLanding.usesGrid(filter: "all", query: "", songs: false))
+        XCTAssertTrue(LibraryLanding.usesGrid(filter: "all", query: "  ", songs: false))
+        XCTAssertFalse(LibraryLanding.usesGrid(filter: "all", query: "песня", songs: false))
+        XCTAssertFalse(LibraryLanding.usesGrid(filter: "all", query: "", songs: true))
+        XCTAssertFalse(LibraryLanding.usesGrid(filter: "playlists", query: "", songs: false))
+        XCTAssertFalse(LibraryLanding.usesGrid(filter: "favorites", query: "", songs: false))
+        XCTAssertEqual(LibraryLanding.subtitle(track(1, album: "Album", artist: " Artist ")), "Artist")
+        XCTAssertEqual(LibraryLanding.subtitle(track(2, album: " Album ", artist: "  ")), "Album")
+        XCTAssertEqual(LibraryLanding.subtitle(track(3)), "Моя коллекция")
+    }
     func testArtistGroupingPreservesUnknownTracksAndStableOrder() {
         let groups = MusicCollection.groups([track(1, artist: "Артист"), track(2, artist: " артист "), track(3)], kind: .artist)
         XCTAssertEqual(groups.map(\.title), ["Артист", "Без исполнителя"])

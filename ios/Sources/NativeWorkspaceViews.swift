@@ -291,15 +291,21 @@ import PhotosUI
         List {
             privacySection
             exportSection
-            // Keep routine actions above the history and clear of the pinned mini-player.
-            clearSection
             eventsSection
         }.navigationTitle("Журнал приложения").navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button { snapshot = recorder.snapshot() } label: { Image(systemName: "arrow.clockwise") }.accessibilityLabel("Обновить журнал") }
-            .confirmationDialog("Очистить технический журнал?", isPresented: $confirmClear, titleVisibility: .visible) {
+            .toolbar {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button { snapshot = recorder.snapshot() } label: { Image(systemName: "arrow.clockwise") }
+                        .accessibilityLabel("Обновить журнал")
+                    Button { confirmClear = true } label: { Image(systemName: "trash") }
+                        .disabled(preparing).accessibilityLabel("Очистить журнал")
+                        .accessibilityIdentifier("nativeDiagnosticsClear")
+                }
+            }
+            .alert("Очистить технический журнал?", isPresented: $confirmClear) {
                 Button("Очистить", role: .destructive) { recorder.clear(); snapshot = recorder.snapshot(); exportURL = nil; failed = false }
                 Button("Отмена", role: .cancel) {}
-            }
+            } message: { Text("Удаляется только журнал и подготовленный файл. Музыка, вход и настройки сохраняются.") }
     }
 
     private var privacySection: some View {
@@ -347,14 +353,6 @@ import PhotosUI
             ForEach(entries.indices, id: \.self) { index in
                 NativeDiagnosticEventRow(event: entries[index])
             }
-        }
-    }
-
-    private var clearSection: some View {
-        Section {
-            Button("Очистить журнал", role: .destructive) { confirmClear = true }
-                .disabled(preparing).accessibilityIdentifier("nativeDiagnosticsClear")
-            Text("Удаляет только технический журнал и подготовленный файл. Музыка, вход и настройки сохраняются.").font(.caption).foregroundStyle(.secondary)
         }
     }
 

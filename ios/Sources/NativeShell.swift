@@ -384,16 +384,24 @@ enum NativeShellSheet: Hashable, Identifiable {
                 NativeMessage(store: store)
             } else { ContentUnavailableView("ПК отвязан", systemImage: "desktopcomputer") }
         }.navigationTitle(device?.name ?? "Устройство")
-            .confirmationDialog("Подтвердить действие с ПК \(device?.name ?? "")?", isPresented: Binding(get: { command != nil }, set: { if !$0 { command = nil } }), titleVisibility: .visible) {
-                Button(commandLabel) { if let device = device, let action = command { store.run { try await store.deviceCommand(device, command: action) } }; command = nil }
+            .alert("Подтвердить действие с ПК \(device?.name ?? "")?", isPresented: Binding(
+                get: { command != nil }, set: { if !$0 { command = nil } }
+            ), presenting: command) { requested in
+                Button(Self.commandLabel(requested)) {
+                    command = nil
+                    guard let target = device, target.online, !store.busy else { return }
+                    store.run { try await store.deviceCommand(target, command: requested) }
+                }
                 Button("Отмена", role: .cancel) { command = nil }
-            } message: { Text("Потребуется Face ID или код-пароль. Блокировка экрана не отключает пароль Windows; разблокируйте ПК обычным способом.") }
+            } message: { _ in
+                Text("Потребуется Face ID или код-пароль. Блокировка экрана не отключает пароль Windows; разблокируйте ПК обычным способом.")
+            }
             .confirmationDialog("Отвязать \(device?.name ?? "ПК") от XASS?", isPresented: $detach, titleVisibility: .visible) {
                 Button("Отвязать агент", role: .destructive) { if let device = device { store.run { try await store.detach(device); dismiss() } } }
                 Button("Отмена", role: .cancel) {}
             } message: { Text("Ключ ПК будет отозван, очередь команд отменена. Для повторного подключения нужна новая привязка. Архивы не удаляются.") }
     }
-    private var commandLabel: String { ["lock": "Заблокировать экран", "restart": "Перезапустить агент", "update": "Обновить агент", "sleep": "Перевести в сон", "reboot": "Перезагрузить Windows", "shutdown": "Выключить ПК"][command ?? ""] ?? "Подтвердить" }
+    private static func commandLabel(_ command: String) -> String { ["lock": "Заблокировать экран", "restart": "Перезапустить агент", "update": "Обновить агент", "sleep": "Перевести в сон", "reboot": "Перезагрузить Windows", "shutdown": "Выключить ПК"][command] ?? "Подтвердить" }
     private func action(_ title: String, icon: String, command value: String, device: NativeDevice) -> some View {
         Button { command = value } label: { Label(title, systemImage: icon).foregroundStyle(.primary).padding(.vertical, 5) }.disabled(!device.online || store.busy)
     }
@@ -438,8 +446,9 @@ enum NativeShellSheet: Hashable, Identifiable {
     @State private var offline: DownloadedTrack?
     var body: some View {
             List {
-                if audio.downloads.isEmpty && audio.cachedTracks.isEmpty { ContentUnavailableView("Музыка без интернета", systemImage: "arrow.down.circle", description: Text("Сохраните треки из плеера. Они доступны в этом приложении без сети.")) }
-                if !audio.downloadIDs.isEmpty { ProgressView("Сохраняю треки: \(audio.downloadIDs.count)") }
+                if audio.downloads.isEmpty && audio.cachedTracks.isEmpty && audio.downloadQueue.isEmpty { ContentUnavailableView("Музыка без интернета", systemImage: "arrow.down.circle", description: Text("Сохраните треки из плеера. Они доступны в этом приложении без сети.")) }
+                NativeDownloadTasks(audio: audio)
+                if audio.downloadQueue.isEmpty && !audio.downloadIDs.isEmpty { ProgressView("Сохраняю треки: \(audio.downloadIDs.count)") }
                 ForEach(audio.downloads) { track in
                     HStack(spacing: 12) {
                         Button {

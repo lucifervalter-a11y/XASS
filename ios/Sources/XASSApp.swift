@@ -95,6 +95,33 @@ struct BrandMark: View {
     }
 }
 
+@MainActor struct NativeDownloadTasks: View {
+    @ObservedObject var audio: AudioController
+    var body: some View {
+        if !audio.downloadQueue.isEmpty {
+            Section("Очередь загрузок") {
+                ForEach(audio.downloadQueue) { job in
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(job.track.title).lineLimit(2)
+                        if job.phase == .downloading {
+                            if let progress = job.progress { ProgressView(value: progress) }
+                            else { ProgressView() }
+                        }
+                        Text(job.message ?? (job.phase == .paused ? "На паузе" : job.phase == .queued ? "В очереди" : job.phase == .committing ? "Сохранение…" : "Загрузка…"))
+                            .font(.caption).foregroundStyle(.secondary)
+                        HStack {
+                            if job.active { Button("Пауза") { audio.pauseDownload(job.id) }.disabled(job.phase == .committing) }
+                            else { Button(job.phase == .paused ? "Продолжить" : "Повторить") { audio.retryDownload(job) } }
+                            Spacer()
+                            Button("Отменить", role: .destructive) { audio.cancelDownload(job.id) }
+                        }.buttonStyle(.borderless)
+                    }.padding(.vertical, 4)
+                }
+            }
+        }
+    }
+}
+
 @MainActor struct DownloadsView: View {
     @ObservedObject var audio: AudioController
     @Environment(\.dismiss) private var dismiss
@@ -102,30 +129,10 @@ struct BrandMark: View {
     var body: some View {
         NavigationStack {
             List {
-                if audio.downloads.isEmpty {
+                if audio.downloads.isEmpty && audio.downloadQueue.isEmpty {
                     ContentUnavailableView("Музыка без интернета", systemImage: "arrow.down.circle", description: Text("Сохраните треки из библиотеки XASS. Они останутся только в этом приложении, отдельно от файлов сервера."))
                 }
-                if !audio.downloadQueue.isEmpty {
-                    Section("Очередь загрузок") {
-                        ForEach(audio.downloadQueue) { job in
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text(job.track.title).lineLimit(2)
-                                if job.phase == .downloading {
-                                    if let progress = job.progress { ProgressView(value: progress) }
-                                    else { ProgressView() }
-                                }
-                                Text(job.message ?? (job.phase == .paused ? "На паузе" : job.phase == .queued ? "В очереди" : job.phase == .committing ? "Сохранение…" : "Загрузка…"))
-                                    .font(.caption).foregroundStyle(.secondary)
-                                HStack {
-                                    if job.active { Button("Пауза") { audio.pauseDownload(job.id) }.disabled(job.phase == .committing) }
-                                    else { Button(job.phase == .paused ? "Продолжить" : "Повторить") { audio.retryDownload(job) } }
-                                    Spacer()
-                                    Button("Отменить", role: .destructive) { audio.cancelDownload(job.id) }
-                                }.buttonStyle(.borderless)
-                            }.padding(.vertical, 4)
-                        }
-                    }
-                }
+                NativeDownloadTasks(audio: audio)
                 ForEach(audio.downloads) { track in
                     HStack {
                         Button { audio.playOffline(track) } label: {

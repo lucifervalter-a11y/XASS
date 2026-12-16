@@ -17,7 +17,7 @@ jobs:
   preview:
     if: github.repository == 'lucifervalter-a11y/XASS' && github.event.repository.private == false
     runs-on: macos-26-intel
-    timeout-minutes: 57
+    timeout-minutes: 85
     steps:
       - uses: actions/checkout@v6
         with:
@@ -29,7 +29,7 @@ jobs:
             /scripts/build_apple_preview.sh
             /assets/xass-app-icon-source.png
       - name: Prepare project generator
-        run: command -v xcodegen || brew install xcodegen
+        run: command -v xcodegen || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
       - name: Test and package the macOS app
         run: bash scripts/build_apple_preview.sh mac
       - name: Run iOS unit tests
