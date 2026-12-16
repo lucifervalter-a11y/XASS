@@ -24,6 +24,21 @@ test('XAIPS/1: matching SAS, encrypted UTF-8 data, independent directions', asyn
   await assert.rejects(a.seal(msg));
 });
 
+test('remembered devices prove fresh directional identity, no export, reflection or reuse', async () => {
+  const [a,b]=await pair();
+  const [x,y]=await Promise.all([a.localPair(),b.localPair()]);
+  assert.equal(x.extractable,false);
+  await assert.rejects(crypto.subtle.exportKey('raw',x));
+  assert.equal(await xaips.rendezvous(x),await xaips.rendezvous(y));
+  const proof=await a.prove(x);
+  assert.equal(await b.authentic(y,proof),true);
+  assert.equal(await a.authentic(x,proof),false);
+  const [c,d]=await pair();
+  assert.equal(await d.authentic(y,proof),false);
+  assert.equal(await c.authentic(x,await d.prove(y)),true);
+  assert.equal(await c.authentic(await c.localPair(),await d.prove(y)),false);
+});
+
 test('tampering, reflection, out-of-order and concurrent replay never accepted', async () => {
   const [a, b] = await pair();
   const [x, y] = await Promise.all([a.seal(1), a.seal(2)]);

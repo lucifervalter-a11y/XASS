@@ -9,7 +9,13 @@
     visible('Notice', !!message);
   }
   function busy(flag) {
-    $('Connect').disabled = $('Create').disabled = flag;
+    $('Again').disabled = $('Connect').disabled = $('Create').disabled = flag;
+  }
+  async function savedPair(){
+    visible('Saved',false);
+    if(channel||!state.owner||window.XASS.demo)return;
+    try {const key=await XassPair.read();visible('Saved',!!key&&!channel&&state.owner);}
+    catch { /* Code-based connection is still available in a private tab. */ }
   }
   function page(name) {
     for (const id of ['Start', 'Wait', 'Live']) visible(id, name === id);
@@ -58,6 +64,7 @@
   }
   function renderScreen(stream) {
     visible('Screen', stream);
+    visible('RequestScreen', !stream && channel?.canRequestScreen && XassScreen.canWatch);
     visible('Present', !stream && XassScreen.canShare);
     visible('Video', stream?.stream);
     $('Video').srcObject = stream?.stream || null;
@@ -73,6 +80,15 @@
     if (stream.stream) $('Video').play().catch(() => { $('Video').controls = true; });
   }
   function addText(text, mine) {
+    if (!mine) {
+      try { window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred('success'); } catch {}
+      if(!document.getElementById('view-link').classList.contains('on')) toast('Обмен · Новое сообщение');
+      if(document.hidden && 'Notification' in window && Notification.permission==='granted') {
+        navigator.serviceWorker?.getRegistration()?.then(reg=>reg?.showNotification('XASS · Обмен',{
+          body:'Новое сообщение от подключённого устройства',tag:'xass-link',icon:'/assets/xass-app-icon-180.png'
+        })).catch(()=>{});
+      }
+    }
     const log = $('Log'), item = document.createElement('p');
     item.className = mine ? 'outgoing' : 'incoming';
     item.dir = 'auto';
@@ -93,10 +109,27 @@
     busy(false);
     page('Start');
     notice(reason);
+    savedPair();
   }
   function handle(message) {
     if (typeof message?.type !== 'string') throw Error('Некорректное сообщение');
     if (message.type.startsWith('file-')) return transfer.receive(message);
+    if (message.type==='screen-request') {
+      if(typeof message.id!=='string'||!/^[A-Za-z0-9_-]{22}$/.test(message.id)) throw Error('Неверный запрос показа');
+      if(document.hidden||sharing.live||!XassScreen.canShare||!document.getElementById('view-link').classList.contains('on')) {
+        channel.send({type:'screen-end',id:message.id}).catch(()=>{});
+        if(!XassScreen.canShare)notice('На этом устройстве можно только смотреть. Показ окна доступен с компьютера.');
+      } else {
+        notice('Второе устройство просит показать экран. Если согласны, нажмите «Показать экран» и выберите окно.');
+        $('Present').focus();
+      }
+      return;
+    }
+    if(message.type==='screen-invite' && !document.getElementById('view-link').classList.contains('on')){
+      channel.send({type:'screen-end',id:message.id}).catch(()=>{});
+      return;
+    }
+    if (message.type==='screen-end'&&!sharing.live)notice('Второе устройство не начало показ.');
     if (message.type.startsWith('screen-')) return sharing.receive(message);
     if (message.type !== 'text' || typeof message.value !== 'string' || message.value.length > 4000) {
       throw Error('Неизвестный тип сообщения');
@@ -104,28 +137,34 @@
     addText(message.value, false);
   }
 
-  async function begin(code) {
+  async function begin(code, remembered=null) {
     if (channel) return;
     if (!state.owner) return notice('Обмен доступен только владельцу XASS.');
     if (window.XASS.demo) return notice('Откройте личный XASS, чтобы связать устройства.');
     notice('');
     busy(true);
+    visible('Saved',false);
     const active = channel = new XassChannel(request, {
       code(number, ttl) {
         page('Wait');
-        $('WaitTitle').textContent = 'Код подключения';
-        $('Number').textContent = number.slice(0, 5) + ' ' + number.slice(5);
+        $('WaitTitle').textContent = remembered?'Ждём знакомое устройство':'Код подключения';
+        $('Number').textContent = remembered?'':number.slice(0, 5) + ' ' + number.slice(5);
         visible('Accept', false);
         visible('Reject', false);
         const end = Date.now() + ttl * 1000;
         const update = () => {
           const rest = Math.max(0, Math.ceil((end - Date.now()) / 1000));
-          $('Instructions').textContent = 'Введите на втором устройстве · ' + Math.floor(rest / 60) +
+          $('Instructions').textContent = (remembered?'Нажмите «Подключиться без кода» на втором устройстве · ':'Введите на втором устройстве · ') + Math.floor(rest / 60) +
             ':' + String(rest % 60).padStart(2, '0');
           if (!rest) active.close('Срок кода истёк. Создайте новый.');
         };
         timer = setInterval(update, 500);
         update();
+      },
+      authenticating(){
+        clearInterval(timer);page('Wait');visible('Accept',false);visible('Reject',false);
+        $('WaitTitle').textContent='Проверяем устройство';
+        $('Number').textContent='';$('Instructions').textContent='Подтверждаем защищённый сеанс…';
       },
       compare(value) {
         clearInterval(timer);
@@ -138,6 +177,7 @@
       },
       ready() {
         page('Live');
+        visible('Remember',!remembered);
         transfer = new XassTransfer(msg => active.send(msg), renderFile, error => active.close(error.message));
         sharing = new XassScreen(msg => active.send(msg), renderScreen, notice);
         renderScreen(null);
@@ -153,10 +193,31 @@
       },
       close: dismiss
     });
-    try { await active.connect(code); }
+    try { await active.connect(code,remembered); }
     catch (error) { active.close(error.message || 'Не удалось создать сеанс.'); }
   }
 
+  $('Again').onclick = async()=>{
+    try {
+      const key=await XassPair.read();
+      if(key)await begin(null,key);
+      else {savedPair();notice('Пара не найдена. Подключитесь по коду.');}
+    }catch(e){notice(e.message);}
+  };
+  $('Remember').onclick = () => {
+    const active=channel;
+    window.XASS.ask('Заменить сохранённую пару в этом браузере? Нажмите «Запомнить» и на втором устройстве. Пользуйтесь только на личных устройствах.',async ok=>{
+      if(!ok||channel!==active)return;
+      try {
+        await XassPair.save(active);
+        if(channel===active){visible('Remember',false);notice('Сохранено здесь. Нажмите «Запомнить» и на втором устройстве.');}
+      }catch(e){notice(e.message);}
+    });
+  };
+  $('Forget').onclick=()=>window.XASS.ask('Удалить сохранённую пару в этом браузере? Для следующего подключения понадобится новый код.',async ok=>{
+    if(!ok||channel)return;
+    try{await XassPair.forget();visible('Saved',false);notice('Пара удалена.');}catch(e){notice(e.message);}
+  });
   $('Create').onclick = () => begin();
   $('Join').onsubmit = event => {
     event.preventDefault();
@@ -197,11 +258,20 @@
   };
   $('Receive').onclick = () => transfer?.accept();
   $('Decline').onclick = $('CancelFile').onclick = () => transfer?.cancel();
-  $('Present').onclick = () => sharing?.present();
+  $('RequestScreen').onclick=()=>{
+    if(!channel?.ready||!channel.canRequestScreen||sharing?.live)return;
+    const id=XAIPS.encode(crypto.getRandomValues(new Uint8Array(16)));
+    $('RequestScreen').disabled=true;
+    setTimeout(()=>{$('RequestScreen').disabled=false;},10000);
+    notice('Запрос отправлен. Второе устройство должно выбрать окно.');
+    channel.send({type:'screen-request',id}).catch(()=>notice('Не удалось отправить запрос.'));
+  };
+  $('Present').onclick = () => {notice('');sharing?.present();};
   $('Watch').onclick = () => sharing?.watch();
   $('Stop').onclick = () => sharing?.end();
   addEventListener('pagehide', () => channel?.close());
   document.addEventListener('xass:logout', () => {
+    visible('Saved',false);
     sharing?.end();
     channel?.close('Доступ завершён');
     $('Text').value = $('Code').value = '';
@@ -209,8 +279,11 @@
   });
   document.addEventListener('xass:view', e => {
     if (e.detail.name !== 'link') sharing?.end();
+    else savedPair();
   });
   document.addEventListener('xass:boot', () => {
     if (!state.owner) channel?.close('Доступ завершён');
+    savedPair();
   });
+  if(state.owner)savedPair();
 })();

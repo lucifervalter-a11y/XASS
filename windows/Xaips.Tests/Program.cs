@@ -15,6 +15,17 @@ using var second = new XaipsCipher(TestKey(2));
 first.Pair(code, second.Key, true);
 second.Pair(code, first.Key, false);
 Must(first.Verification == "8126 6807" && first.Verification == second.Verification);
+var local=first.LocalPair();
+Must(local.SequenceEqual(second.LocalPair()));
+Must(XaipsCipher.Rendezvous(local).Length==43);
+Must(second.Authenticated(local,first.Prove(local)));
+Must(!first.Authenticated(local,first.Prove(local)));
+Must(!second.Authenticated(new byte[32],first.Prove(local)));
+using(var different=new XaipsCipher(TestKey(2)))
+{
+    different.Pair("ABCDE23457",first.Key,false);
+    Must(!different.Authenticated(local,first.Prove(local)));
+}
 var packet = first.Seal(new { type = "verified" });
 Must(packet.Box == "jKYcmKPWOYojhlG3ZvPOs68YubX_KcRipJgwUaDziZj4o7E");
 try { first.Open(1, packet.Box); Must(false); } catch (CryptographicException) { }
@@ -38,9 +49,11 @@ async Task<JsonElement> Request(string operation, object packet)
     return JsonSerializer.SerializeToElement(obj);
 }
 var active = new ExchangeSession(Request);
+byte[]? saved = null;
 bool gaveCode = false, gotText = false, gotFile = false, done = false;
 var content = Enumerable.Range(0, 149823).Select(i => (byte)(i % 239)).ToArray();
 active.Changed = () => {
+    if(active.Phase=="live")saved??=active.PairForLocalStorage();
     if (active.Phase == "waiting" && !gaveCode) {
         gaveCode = true;
         Console.WriteLine("ROOM " + active.Room);
@@ -66,3 +79,13 @@ active.Message = (msg, outgoing) => { if (!outgoing && msg == "Проверка"
 await active.RunAsync(null).WaitAsync(TimeSpan.FromSeconds(35));
 Must(gaveCode && gotText && gotFile && done);
 Console.WriteLine("XAIPS/1 independent clients and both file directions OK");
+Must(saved!=null);
+var again = new ExchangeSession(Request);
+bool rejoined=false;
+again.Message=(msg,mine)=>{
+    if(!mine && msg=="Без кода") {rejoined=true;Must(again.Write("Известная пара"));}
+};
+Console.WriteLine("PAIR");
+await again.RunAsync(null,saved).WaitAsync(TimeSpan.FromSeconds(15));
+Must(rejoined);
+Console.WriteLine("Remembered two-device session with fresh keys OK");

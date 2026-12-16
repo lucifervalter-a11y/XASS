@@ -70,6 +70,25 @@ class ContinuityTests(unittest.IsolatedAsyncioTestCase):
         await self.send("leave", **b)
         await self.send("exchange", 410, cursor=0, **a)
 
+    async def test_private_rendezvous_is_not_a_reusable_join_code(self):
+        hint = "u"*43
+        key = public()
+        await self.send("rendezvous", 422, key=key, hint="bad")
+        a = await self.send("rendezvous", key=key, hint=hint)
+        self.assertNotIn("key", a)
+        self.assertNotIn("hint", a)
+        await self.send("join", 410, room=a["room"], key=public())
+        await self.send("rendezvous", 409, key=key, hint=hint)
+        other = await self.send("rendezvous", account=21, key=public(), hint=hint)
+        self.assertNotEqual(other["room"], a["room"])
+        second = await self.send("rendezvous", key=public(), hint=hint)
+        self.assertEqual(second["room"], a["room"])
+        self.assertEqual(second["key"], key)
+        await self.send("rendezvous", 409, key=public(), hint=hint)
+        await self.send("leave", room=a["room"], ticket=a["ticket"])
+        fresh = await self.send("rendezvous", key=public(), hint=hint)
+        self.assertNotEqual(fresh["room"], a["room"])
+
     async def test_retry_backpressure_and_ack(self):
         a, b = await self.connect()
         for i in [1, 1, 2, 3, 4, 5]:

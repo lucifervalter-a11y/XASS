@@ -1,4 +1,17 @@
 /* Private inbox, independent of the admin UI and themes. */
+#app .xi-apps{margin:0 0 24px;color:var(--st-fg,inherit);border-radius:20px;background:#888b9c15;border:1px solid #9396a31c}
+#app .xi-apps summary{display:flex;align-items:center;gap:14px;cursor:pointer;padding:14px 18px;list-style:none}
+#app .xi-apps summary::-webkit-details-marker{display:none}
+#app .xi-apps summary:after{content:'＋';color:#92949d;margin-left:auto}
+#app .xi-apps[open] summary:after{content:'−'}
+#app .xi-apps summary img{width:32px;height:32px;border-radius:9px}
+#app .xi-apps small,#app .xi-apps p{display:block;color:var(--st-muted,#a5a9b5);font-size:13px;font-weight:400;margin:4px 0}
+#app .xi-downloads{padding:6px 20px 14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:4px 18px}
+#app .xi-downloads a{display:block;color:var(--st-blue,#68b2fb);font-weight:600;padding:11px 0;text-decoration:none;border-top:1px solid #8a8b962e}
+#app .xi-downloads a:hover{text-decoration:underline}
+#app .xi-downloads p,#app .xi-downloads strong,#app .xi-downloads a:last-child{grid-column:1/-1}
+#app .xi-downloads p{line-height:1.55}
+#app .xi-downloads strong{font-size:14px;padding-bottom:8px}
 body.xi-open { overflow:hidden!important }
 #personalInbox[hidden],#app .xi-entry[hidden],#personalInbox [hidden] {display:none!important}
 #app .xi-entry {display:flex;align-items:center;gap:14px;width:100%;margin:12px 0 22px;padding:14px 18px;

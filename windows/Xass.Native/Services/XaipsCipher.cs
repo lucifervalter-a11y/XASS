@@ -8,7 +8,7 @@ namespace Xass.Native.Services;
 public sealed class XaipsCipher : IDisposable
 {
     private ECDiffieHellman? secret;
-    private byte[]? transmit, receive;
+    private byte[]? transmit, receive, remembered;
     private string context = "", outbound = "", inbound = "";
     private uint sent;
     public uint Received { get; private set; }
@@ -56,11 +56,28 @@ public sealed class XaipsCipher : IDisposable
             inbound = creator ? "B>A" : "A>B";
             transmit = Expand("data/" + outbound);
             receive = Expand("data/" + inbound);
+            remembered = Expand("local-pair-v1");
             uint digits = BinaryPrimitives.ReadUInt32BigEndian(Expand("compare", 4)) % 100000000;
             Verification = digits.ToString("D8", System.Globalization.CultureInfo.InvariantCulture).Insert(4, " ");
         }
         finally { CryptographicOperations.ZeroMemory(shared); }
     }
+
+    internal byte[] LocalPair() => remembered?.ToArray() ?? throw new InvalidOperationException();
+    public static string Rendezvous(byte[] pair)
+    {
+        if (pair.Length != 32) throw new InvalidDataException();
+        return Encode(HMACSHA256.HashData(pair,Encoding.UTF8.GetBytes(Prefix+"/meeting-v1")));
+    }
+    internal string Prove(byte[] pair, bool remote=false)
+    {
+        if (pair.Length!=32 || remembered==null) throw new InvalidDataException();
+        var binding=Encoding.UTF8.GetBytes($"{context}|resume-v1|{(remote?inbound:outbound)}");
+        return Encode(HMACSHA256.HashData(pair,binding));
+    }
+    internal bool Authenticated(byte[] pair,string proof)
+        => proof.Length==43 && CryptographicOperations.FixedTimeEquals(
+            Encoding.ASCII.GetBytes(Prove(pair,true)),Encoding.ASCII.GetBytes(proof));
 
     private static byte[] Nonce(uint seq)
     {
@@ -104,6 +121,7 @@ public sealed class XaipsCipher : IDisposable
         secret?.Dispose(); secret = null;
         if (transmit != null) CryptographicOperations.ZeroMemory(transmit);
         if (receive != null) CryptographicOperations.ZeroMemory(receive);
-        transmit = receive = null;
+        if (remembered != null) CryptographicOperations.ZeroMemory(remembered);
+        remembered = transmit = receive = null;
     }
 }

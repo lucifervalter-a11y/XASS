@@ -393,10 +393,10 @@ test('inline and external application scripts are syntactically valid', () => {
 test('shell cache includes the security-updated control client and current music assets', async () => {
   const h = workerHarness();
   await h.install();
-  assert.deepEqual(await h.caches.keys(), ['xass-shell-v22-inbox-1']);
-  const studio = ['archive.css','archive.js','studio.css','studio.js','inbox.css','inbox.js','xaips.js','channel.js','transfer.js','link.js','screen.js','models.js','presentation.js'];
+  assert.deepEqual(await h.caches.keys(), ['xass-shell-v22-pair-1']);
+  const studio = ['archive.css','archive.js','studio.css','studio.js','inbox.css','inbox.js','pair.js','xaips.js','channel.js','transfer.js','link.js','screen.js','models.js','presentation.js'];
   for (const asset of studio) {
-    const version=asset.startsWith('inbox.')?'0222':/^(studio|archive)\./.test(asset)?'0221':'0220';
+    const version=/^(inbox|pair|studio|channel|link|xaips)\./.test(asset)?'0223':asset.startsWith('archive.')?'0221':'0220';
     const url = '/assets/miniapp-' + asset + '?v=' + version;
     assert(pageSource.includes('"' + url + '"'), 'studio asset not linked: ' + asset);
     assert.equal(await (await h.caches.match(url)).text(), 'cached:' + url);

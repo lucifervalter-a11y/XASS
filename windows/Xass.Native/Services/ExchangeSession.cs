@@ -17,6 +17,10 @@ public sealed class ExchangeSession
     private readonly CancellationTokenSource stop = new();
     private string ticket = "";
     private bool remoteAccepted, acknowledged;
+    private byte[]? pair;
+    public bool Reconnecting => pair != null;
+    public byte[] PairForLocalStorage() => Phase == "live" && pair == null
+        ? cipher.LocalPair() : throw new InvalidOperationException("Сначала подтвердите код на обоих устройствах.");
     private uint ack;
     private byte[]? data;
     public string Room { get; private set; } = "";
@@ -27,6 +31,9 @@ public sealed class ExchangeSession
     public bool Accepted { get; private set; }
     public Action? Changed;
     public Action<string, bool>? Message;
+    public Action<JsonElement>? Screen;
+    public Action? Disconnected;
+    public bool CanRequestScreen { get; private set; }
 
     public ExchangeSession(Func<string, object, Task<JsonElement>> transport) => request = transport;
 
@@ -52,6 +59,11 @@ public sealed class ExchangeSession
         } else if (peer.Length > 0) {
             cipher.Pair(Room, peer, creator);
             Phase = "compare";
+            if (pair!=null)
+            {
+                Push("verified", new {type="verified", proof=cipher.Prove(pair), screen="rtc1"});
+                Accepted=true;
+            }
             Changed?.Invoke();
         }
     }
@@ -68,19 +80,23 @@ public sealed class ExchangeSession
         packets.Enqueue((seq, box, kind));
     }
 
-    public async Task RunAsync(string? input)
+    public async Task RunAsync(string? input, byte[]? remembered=null)
     {
         try {
+            if(input!=null && remembered!=null) throw new InvalidDataException();
+            pair=remembered?.ToArray();
             bool creator = input == null;
             string code = (input ?? "").Trim().Replace(" ", "").Replace("-", "").ToUpperInvariant();
             if (!creator && !Regex.IsMatch(code, @"\A[2-9A-HJ-NP-Z]{10}\z"))
                 throw new InvalidOperationException("Введите 10 символов с другого устройства.");
-            var result = creator ? await request("create", new { key = cipher.Key })
+            var result = pair!=null ? await request("rendezvous",new {key=cipher.Key,hint=XaipsCipher.Rendezvous(pair)})
+                : creator ? await request("create", new { key = cipher.Key })
                 : await request("join", new { key = cipher.Key, room = code });
             Check(result);
+            if(pair!=null)creator=!result.TryGetProperty("key",out _);
             Room = result.GetProperty("room").GetString() ?? "";
             ticket = result.GetProperty("ticket").GetString() ?? "";
-            if (Room.Length != 10 || ticket.Length != 43 || (!creator && Room != code)) throw new InvalidDataException();
+            if (Room.Length != 10 || ticket.Length != 43 || (input!=null && Room != code)) throw new InvalidDataException();
             if (stop.IsCancellationRequested) { await LeaveAsync(); return; }
             Phase = "waiting";
             Pair(result, creator);
@@ -111,6 +127,7 @@ public sealed class ExchangeSession
             catch (Exception ex) when (ex is IOException or TimeoutException)
             {
                 if (stop.IsCancellationRequested || ++failures > 5) throw;
+                Disconnected?.Invoke();
                 Note = "Нет связи. Повторяем подключение…"; Changed?.Invoke();
                 await Task.Delay(Math.Min(8000, 500 << failures), stop.Token);
                 continue;
@@ -139,7 +156,7 @@ public sealed class ExchangeSession
     public void Confirm()
     {
         if (Phase != "compare" || Accepted) return;
-        Push("verified", new { type = "verified" });
+        Push("verified", new { type = "verified", screen="rtc1" });
         Accepted = true;
         Changed?.Invoke();
     }
@@ -207,10 +224,40 @@ public sealed class ExchangeSession
         Changed?.Invoke();
     }
 
+    internal static bool ValidSignal(JsonElement message)
+    {
+        if (message.ValueKind != JsonValueKind.Object || !message.TryGetProperty("type", out var kind)
+            || kind.ValueKind != JsonValueKind.String || !message.TryGetProperty("id",out var field)
+            || field.ValueKind != JsonValueKind.String || !Regex.IsMatch(field.GetString()??"", @"\A[A-Za-z0-9_-]{22}\z")) return false;
+        var type=kind.GetString();
+        int fields=message.EnumerateObject().Count();
+        if (type is "screen-invite" or "screen-watch" or "screen-end" or "screen-request") return fields==2;
+        if (type is not ("screen-offer" or "screen-answer") || fields!=3 ||
+            !message.TryGetProperty("sdp",out var value) || value.ValueKind!=JsonValueKind.String) return false;
+        var sdp=value.GetString()??"";
+        return sdp.Length is > 0 and <=24000 && Regex.Matches(sdp,@"(?m)^m=").Count==1 &&
+            Regex.IsMatch(sdp,@"(?m)^m=video ") && sdp.All(c=>c is '\r' or '\n' or '\t' or >= ' ' and <= '~');
+    }
+
+    public bool Signal(JsonElement packet)
+    {
+        if (Phase!="live" || packets.Count>=15 || !ValidSignal(packet)) return false;
+        if (packet.GetProperty("type").GetString()=="screen-request" && !CanRequestScreen) return false;
+        Push("screen",packet);
+        return true;
+    }
+
     private void Handle(JsonElement message)
     {
         string type = message.GetProperty("type").GetString() ?? "";
-        if (type == "verified" && !remoteAccepted) { remoteAccepted = true; Ready(); return; }
+        if (type == "verified" && !remoteAccepted)
+        {
+            bool hasProof = message.TryGetProperty("proof",out var proof);
+            if ((pair is null) == hasProof || (pair!=null && !cipher.Authenticated(pair,proof.GetString()??"")))
+                throw new InvalidOperationException("Устройство не подтверждено. Повторите привязку по новому коду.");
+            CanRequestScreen=message.TryGetProperty("screen",out var capability) && capability.GetString()=="rtc1";
+            remoteAccepted = true; Ready(); return;
+        }
         if (Phase != "live") throw new InvalidDataException();
         if (type == "text") {
             string value = message.GetProperty("value").GetString() ?? "";
@@ -220,10 +267,11 @@ public sealed class ExchangeSession
         }
         string id = message.GetProperty("id").GetString() ?? "";
         if (!Regex.IsMatch(id, @"\A[A-Za-z0-9_-]{22}\z")) throw new InvalidDataException();
-        if (type == "screen-invite") {
-            Push("screen-end", new { type = "screen-end", id });
-            Note = "Для показа используйте веб-сеанс на обоих устройствах.";
-            Changed?.Invoke(); return;
+        if (type.StartsWith("screen-",StringComparison.Ordinal)) {
+            if(!ValidSignal(message)) throw new InvalidDataException();
+            if(Screen!=null)Screen(message);
+            else if(type is "screen-invite" or "screen-request") Push("screen-end", new {type="screen-end",id});
+            return;
         }
         if (type == "file-offer") {
             int size = message.GetProperty("size").GetInt32();
@@ -275,6 +323,8 @@ public sealed class ExchangeSession
         stop.Cancel();
         Phase = "finished"; Note = note;
         cipher.Dispose(); CancelFile(false); packets.Clear();
+        if(pair!=null)CryptographicOperations.ZeroMemory(pair);
+        pair=null;
         _ = LeaveAsync();
         Changed?.Invoke();
     }

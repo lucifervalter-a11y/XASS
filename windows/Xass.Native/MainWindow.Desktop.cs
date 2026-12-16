@@ -137,6 +137,7 @@ public sealed partial class MainWindow
             if (desktopQuitting) return;
             args.Cancel = true;
             StopAllMicrophones();
+            StopStage(true);
             if (desktopTray?.Available == true) AppWindow.Hide();
             else if (AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter presenter) presenter.Minimize();
         };
@@ -335,6 +336,10 @@ public sealed partial class MainWindow
             { pairingStatus.Text = "Подключение отменено. Можно ввести данные вручную или импортировать новый файл."; return; }
             paired = true;
             pairCode.Password = "";
+            EndExchange();
+            try { File.Delete(DevicePairPath); }
+            catch(Exception e) when (e is IOException or UnauthorizedAccessException)
+            { DesktopNotice("Прежняя пара обмена не удалена. Нажмите «Забыть устройство»."); }
             ResetCatalogBinding(false);
             pairServer.Text = DValue(result.Value, "server"); pairName.Text = DValue(result.Value, "name", Environment.MachineName);
             pairingStatus.Text = "Компьютер подключён. Персональный ключ сохранён зашифрованно.";

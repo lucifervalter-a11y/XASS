@@ -180,6 +180,7 @@ class DesktopHost:
 
         fields = {
             "create": {"key"}, "join": {"room", "key"},
+            "rendezvous": {"key", "hint"},
             "leave": {"room", "ticket"}, "exchange": {"room", "ticket", "cursor", "seq", "box"},
         }
         if not isinstance(operation, str) or operation not in fields or not isinstance(packet, dict):

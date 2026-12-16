@@ -55,6 +55,11 @@ public sealed partial class MainWindow
         exchangeState.FontWeight = exchangeNumber.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
         exchangeNumber.IsTextSelectionEnabled = true;
         exchangeEnd = DButton("Завершить", () => { EndExchange(); return Task.CompletedTask; });
+        exchangeSaved = StudioCard(DStack(
+            DLabel("Знакомое устройство", 21),
+            DLabel("На обоих устройствах откройте «Обмен» и нажмите «Подключиться без кода»."),
+            DActions(DButton("Подключиться без кода",ReconnectExchangeAsync), DButton("Забыть устройство", ForgetExchangeAsync))));
+        exchangeRemember = DButton("Запомнить устройство",RememberExchangeAsync);
         exchangeStart = StudioCard(DStack(
             DLabel("Первое устройство", 21),
             DLabel("Откройте «Обмен» в том же аккаунте на другом устройстве. Код действует две минуты."),
@@ -64,6 +69,7 @@ public sealed partial class MainWindow
             DButton("Цифры совпадают", () => { exchange?.Confirm(); return Task.CompletedTask; }),
             DButton("Не совпадают", () => { EndExchange(); return Task.CompletedTask; }));
         page.Children.Add(StudioCard(DStack(exchangeState, exchangeHint, exchangeNumber, exchangeCompare, exchangeEnd)));
+        page.Children.Add(exchangeSaved);
         page.Children.Add(exchangeStart);
         exchangeTake = DButton("Принять", () => { exchange?.AcceptFile(); return Task.CompletedTask; });
         exchangeSave = DButton("Сохранить как…", SaveExchangeAsync);
@@ -76,16 +82,22 @@ public sealed partial class MainWindow
             if (e.Key == Windows.System.VirtualKey.Enter) { e.Handled = true; WriteExchange(); }
         };
         exchangeLive = StudioCard(DStack(exchangeFile, exchangeLog, exchangeText,
-            DActions(DButton("Отправить", () => { WriteExchange(); return Task.CompletedTask; }), exchangeOffer)));
+            DActions(DButton("Отправить", () => { WriteExchange(); return Task.CompletedTask; }), exchangeOffer,exchangeRemember)));
         page.Children.Add(exchangeLive);
         page.Children.Add(StudioCard(DStack(DLabel("Показ экрана", 21),
-            DLabel("Для прямой трансляции откройте веб-сеанс на обоих устройствах. Вы сами выбираете окно. Без звука и удалённого управления."),
-            DButton("Открыть в браузере ↗", () => StudioWebAsync("link")))));
+            stageNotice, stageHost,
+            DActions(DButton("Остановить показ", () => { StopStage(true);stageNotice.Text="Показ остановлен.";return Task.CompletedTask; }),
+                DButton("Открыть панель показа", () => {
+                    if(exchange?.Phase=="live") _=StartStageAsync(exchange);
+                    else stageNotice.Text="Сначала свяжите устройства.";
+                    return Task.CompletedTask;
+                }),
+                DButton("В браузере ↗", () => StudioWebAsync("link"))))));
         page.Children.Add(DLabel("При выходе из раздела все сообщения и несохранённые файлы исчезнут."));
         DrawExchange();
     }
 
-    private Task BeginExchangeAsync(string? code)
+    private Task BeginExchangeAsync(string? code,byte[]? pair=null)
     {
         if (exchange is { Phase: not "finished" }) return Task.CompletedTask;
         if (!NativeRuntimeMode.AllowBackgroundServices)
@@ -94,10 +106,27 @@ public sealed partial class MainWindow
             action = "host_link", operation = op, packet
         }));
         exchange = link;
+        exchangeRemember.Visibility=pair==null?Visibility.Visible:Visibility.Collapsed;
         exchangeCode.Text = "";
-        link.Changed = () => { if (!closed && ReferenceEquals(exchange, link)) DrawExchange(); };
+        bool stageOpened=false;
+        link.Changed = () => {
+            if (closed || !ReferenceEquals(exchange,link))return;
+            DrawExchange();
+            if(link.Phase=="live" && !stageOpened) {
+                stageOpened=true;
+                _=StartStageAsync(link);
+            }
+            if(link.Phase=="finished")StopStage();
+        };
+        link.Screen=signal=>RelayStage(link,signal);
+        link.Disconnected=()=>{
+            if(exchange!=link)return;
+            StopStage(true);
+            stageNotice.Text="Связь прервалась. Для показа снова откройте панель.";
+        };
         link.Message = (value, mine) => {
             if (closed || !ReferenceEquals(exchange, link)) return;
+            if (!mine && !activeWindow) desktopTray?.NotifyExchange();
             var message = DLabel((mine ? "Вы   ·   " : "Устройство   ·   ") + value, 15);
             message.IsTextSelectionEnabled = true;
             message.MaxWidth = 640;
@@ -106,12 +135,13 @@ public sealed partial class MainWindow
             exchangeLog.ScrollIntoView(message);
         };
         DrawExchange();
-        _ = link.RunAsync(code);
+        _ = link.RunAsync(code,pair);
         return Task.CompletedTask;
     }
 
     private void EndExchange()
     {
+        StopStage();
         exchange?.End();
         exchange = null;
         if (exchangeStart != null) DrawExchange();
@@ -127,24 +157,29 @@ public sealed partial class MainWindow
     {
         static Visibility Show(bool ready) => ready ? Visibility.Visible : Visibility.Collapsed;
         string phase = exchange?.Phase ?? "finished";
+        bool again=exchange?.Reconnecting==true;
         exchangeState.Text = phase switch {
+            "waiting" when again => "Ждём знакомое устройство",
+            "compare" when again => "Проверка защищённого сеанса",
             "starting" => "Подключаемся…", "waiting" => "Код подключения",
             "compare" => "Сверьте цифры", "live" => "Устройства связаны · XAIPS",
             _ => "Между вашими устройствами"
         };
         exchangeHint.Text = exchange?.Note is { Length: > 0 } note ? note : phase switch {
+            "waiting" when again => "Нажмите «Подключиться без кода» на другом устройстве.",
             "waiting" => "Введите код на другом устройстве.",
             "compare" when exchange?.Accepted == true => "Дождитесь подтверждения на другом устройстве.",
             "compare" => "Подтвердите совпадение цифр на обоих экранах.",
             "live" => "Сообщения и файлы до 32 МБ. Ключи действуют до завершения обмена.",
             _ => "Сквозное шифрование · XAIPS/1"
         };
-        exchangeNumber.Text = phase == "waiting" ? exchange!.Room.Insert(5, " ") :
+        exchangeNumber.Text = again ? "" : phase == "waiting" ? exchange!.Room.Insert(5, " ") :
             phase == "compare" ? exchange!.Verification : "";
         exchangeNumber.Visibility = Show(exchangeNumber.Text.Length > 0);
         exchangeCompare.Visibility = Show(phase == "compare" && exchange?.Accepted == false);
         exchangeEnd.Visibility = Show(phase != "finished");
         exchangeStart.Visibility = Show(phase == "finished");
+        exchangeSaved.Visibility = Show(phase=="finished" && !NativeRuntimeMode.IsTestMode && File.Exists(DevicePairPath));
         exchangeLive.Visibility = Show(phase == "live");
         if (phase == "finished") { exchangeText.Text = ""; exchangeLog.Items.Clear(); }
         var item = exchange?.File;

@@ -32,6 +32,9 @@
     return encode(await crypto.subtle.digest('SHA-256', bytes));
   }
 
+  async function rendezvous(localKey) {
+    return encode(await crypto.subtle.sign('HMAC',localKey,enc.encode(PROTOCOL+'/meeting-v1')));
+  }
   async function identity() {
     if (!root.crypto?.subtle) throw Error('Для обмена нужен HTTPS и поддержка Web Crypto.');
     const c = crypto.subtle;
@@ -96,12 +99,26 @@
           opening = false;
         }
       }
-      return Object.freeze({ verification, seal, open, close() { closed = true; } });
+      function localPair() {
+        if (closed) throw Error('Связь завершена');
+        return c.deriveKey(hkdf('local-pair-v1'),base,
+          {name:'HMAC',hash:'SHA-256',length:256},false,['sign','verify']);
+      }
+      const evidence = d => enc.encode(transcript+'|resume-v1|'+d);
+      async function prove(localKey) {
+        if (closed) throw Error('Связь завершена');
+        return encode(await c.sign('HMAC',localKey,evidence(direction)));
+      }
+      async function authentic(localKey,proof) {
+        return !closed && typeof proof==='string' && proof.length===43 &&
+          await c.verify('HMAC',localKey,decode(proof),evidence(reverse));
+      }
+      return Object.freeze({ verification, seal, open, localPair, prove, authentic, close() { closed = true; } });
     }
     return Object.freeze({ key, pairWith });
   }
 
-  const api = Object.freeze({ identity, encode, decode, digest });
+  const api = Object.freeze({ identity, encode, decode, digest, rendezvous });
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.XAIPS = api;
 })(globalThis);

@@ -1,5 +1,6 @@
 name: Check XASS Studio preview clients
 on:
+  workflow_call:
   push:
     branches: ['preview/xass-0.22.0']
     paths:
@@ -39,6 +40,12 @@ jobs:
             /usr/bin/python3 -I -B status_agents/tests/build_diagnostics.py "$RUNNER_TEMP/gtk.log"
             exit 1
           }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: XASS-0.22.0-linux-preview
+          path: artifacts/xass-studio_0.22.0_all.deb
+          if-no-files-found: error
+          retention-days: 5
   android:
     if: github.repository == 'lucifervalter-a11y/XASS' && github.event.repository.private == false
     runs-on: ubuntu-24.04
@@ -84,3 +91,27 @@ jobs:
           }
           packages=(build/outputs/apk/release/*-release-unsigned.apk)
           test "${#packages[@]}" = 1 && test -s "${packages[0]}"
+      - name: Sign this Android preview with a disposable, beta-only key
+        shell: bash
+        working-directory: status_agents/android
+        run: |
+          set -euo pipefail
+          umask 077
+          export XASS_EPHEMERAL_PASS="$(openssl rand -hex 32)"
+          key="$RUNNER_TEMP/preview-only.p12"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          package='XASS-Android-0.22.0-preview.apk'
+          keytool -genkeypair -keystore "$key" -storepass:env XASS_EPHEMERAL_PASS -alias preview \
+            -keyalg RSA -keysize 3072 -dname "CN=XASS one-time beta" -validity 3650 -noprompt
+          "$tools/apksigner" sign --ks "$key" --ks-pass env:XASS_EPHEMERAL_PASS \
+            --out "$package" build/outputs/apk/release/*-release-unsigned.apk
+          unset XASS_EPHEMERAL_PASS
+          "$tools/apksigner" verify --verbose --print-certs "$package"
+          "$tools/aapt2" dump badging "$package" > "$RUNNER_TEMP/package-info.txt"
+          grep -E "^package: name='org.xass.status' .*versionName='0.22.0'" "$RUNNER_TEMP/package-info.txt"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: XASS-0.22.0-android-preview
+          path: status_agents/android/XASS-Android-0.22.0-preview.apk
+          if-no-files-found: error
+          retention-days: 5

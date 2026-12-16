@@ -11,6 +11,8 @@ public sealed class WindowsTray : IDisposable
     private const uint Message = 0x8000 + 73;
     private readonly uint taskbarCreated = RegisterWindowMessage("TaskbarCreated");
     private NotifyIconData icon;
+    private nint customIcon;
+    private long nextNotification;
     public bool Available { get; private set; }
     public WindowsTray(nint window, Action restore, Action check, Action mute, Action quit)
     {
@@ -18,7 +20,20 @@ public sealed class WindowsTray : IDisposable
         callback = WindowMessage;
         icon = new NotifyIconData { Size = (uint)Marshal.SizeOf<NotifyIconData>(), Window = hwnd, Id = 1,
             Flags = 1 | 2 | 4, Callback = Message, Icon = LoadIcon(0, (nint)32512), Tip = "XASS · фоновый агент", Info = "", Title = "" };
+        customIcon=LoadImage(0,Path.Combine(AppContext.BaseDirectory,"assets","xass.ico"),1,32,32,0x10);
+        if(customIcon!=0)icon.Icon=customIcon;
         if (SetWindowSubclass(hwnd, callback, 73, 0)) Available = Shell_NotifyIcon(0, ref icon);
+    }
+    public void NotifyExchange()
+    {
+        if(!Available || Environment.TickCount64<nextNotification)return;
+        nextNotification=Environment.TickCount64+8000;
+        var balloon=icon;
+        balloon.Flags=0x10;
+        balloon.Title="XASS · Обмен";
+        balloon.Info="Новое сообщение от подключённого устройства";
+        balloon.InfoFlags=1|0x80;
+        Shell_NotifyIcon(1,ref balloon);
     }
     private nint WindowMessage(nint h, uint message, nuint w, nint l, nuint id, nuint data)
     {
@@ -26,7 +41,7 @@ public sealed class WindowsTray : IDisposable
         if (message == Message)
         {
             uint action = unchecked((uint)l.ToInt64()) & 0xffff;
-            if (action == 0x0203) restore();
+            if (action is 0x0203 or 0x0405) restore();
             if (action == 0x0205)
             {
                 nint menu = CreatePopupMenu();
@@ -47,7 +62,14 @@ public sealed class WindowsTray : IDisposable
         return DefSubclassProc(h, message, w, l);
     }
     public void Dispose()
-    { if (Available) Shell_NotifyIcon(2, ref icon); RemoveWindowSubclass(hwnd, callback, 73); }
+    {
+        if (Available) Shell_NotifyIcon(2, ref icon);
+        Available=false;
+        RemoveWindowSubclass(hwnd, callback, 73);
+        if(customIcon!=0){DestroyIcon(customIcon);customIcon=0;}
+    }
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] private static extern nint LoadImage(nint module,string path,uint type,int x,int y,uint flags);
+    [DllImport("user32.dll")] private static extern bool DestroyIcon(nint icon);
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct NotifyIconData
     {

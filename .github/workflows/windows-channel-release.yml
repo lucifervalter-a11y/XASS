@@ -1,6 +1,7 @@
 name: Validate Windows release and beta installers
 
 on:
+  workflow_call:
   push:
     branches:
       - codex/xass-update-channels

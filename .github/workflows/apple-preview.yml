@@ -1,5 +1,6 @@
 name: XASS 0.22 Apple preview
 on:
+  workflow_call:
   push:
     branches: ['preview/xass-0.22.0']
     paths:

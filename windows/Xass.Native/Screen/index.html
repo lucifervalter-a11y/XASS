@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; media-src blob:; img-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XASS • Показ экрана</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#ebedf4;background:#101115;font:14px/1.35 "Segoe UI",sans-serif}
+header{display:flex;align-items:center;padding:12px;gap:12px;min-height:66px;flex-wrap:wrap}
+p{margin:0;flex:1;min-width:120px}button{background:#2368d2;border:none;color:white;border-radius:20px;padding:10px 16px;font:inherit;cursor:pointer}
+#stop{background:#ae3345}#ask{background:#2f3542}
+video{width:100%;height:calc(100vh - 86px);background:black;object-fit:contain}
+video:fullscreen{height:100vh}
+</style></head>
+<body>
+<header>
+<p id="info" role="status">Экран не передаётся</p>
+<button id="ask">Запросить показ</button><button id="present">Выбрать окно</button>
+<button id="watch" hidden>Смотреть</button><button id="stop" hidden>Остановить</button>
+</header>
+<video id="preview" hidden autoplay playsinline muted controls disablepictureinpicture controlslist="nodownload noremoteplayback"></video>
+<script src="miniapp-xaips.js"></script><script src="miniapp-screen.js"></script><script src="stage.js"></script>
+</body></html>

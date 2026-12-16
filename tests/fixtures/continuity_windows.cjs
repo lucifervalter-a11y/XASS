@@ -9,6 +9,7 @@ const port = Number(process.argv[2]);
 const native = spawn(process.argv[3], [process.argv[4], String(port)], { stdio: ['pipe', 'pipe', 'inherit'] });
 const timeout = setTimeout(() => { native.kill(); process.exitCode = 1; }, 40000);
 let receivedSas = '', ownSas = '', received = false, done = false;
+let stored, rejoined=false;
 const bytes = Uint8Array.from({ length: 149823 }, (_, i) => i % 239);
 function verify() {
   if (!receivedSas || !ownSas) return;
@@ -32,6 +33,7 @@ const request = async (action, body, signal) => {
 const channel = new Channel(request, {
   compare(sas) { ownSas = sas; verify(); },
   ready() {
+    stored=channel.session.localPair();
     channel.send({ type: 'text', value: 'Проверка' })
       .then(() => transfer.offer(new File([bytes], 'file.bin'))).catch(fail);
   },
@@ -47,6 +49,14 @@ const channel = new Channel(request, {
   offline() {},
   close() { if (!done) process.exitCode = 1; }
 });
+const resumed = new Channel(request,{
+  code(){},
+  compare(){fail(Error('unexpected second code'));},
+  ready(){resumed.send({type:'text',value:'Без кода'}).catch(fail);},
+  offline(){},
+  message(msg){assert.equal(msg.value,'Известная пара');rejoined=true;resumed.close();},
+  close(){if(!rejoined)process.exitCode=1;}
+});
 const transfer = new Transfer(msg => channel.send(msg), file => {
   if (file?.phase === 'done') transfer.reset();
   if (file?.phase === 'offered') transfer.accept();
@@ -59,11 +69,13 @@ const transfer = new Transfer(msg => channel.send(msg), file => {
 }, fail);
 readline.createInterface({ input: native.stdout }).on('line', line => {
   if (line.startsWith('ROOM ')) channel.connect(line.slice(5)).catch(fail);
+  else if (line==='PAIR') stored.then(key=>resumed.connect(null,key)).catch(fail);
   else if (line.startsWith('SAS ')) { receivedSas = line.slice(4); verify(); }
   else console.log(line);
 });
 native.on('exit', code => {
   clearTimeout(timeout);
   channel.close();
-  if (code !== 0 || !done || !received) process.exitCode = 1;
+  resumed.close();
+  if (code !== 0 || !done || !received || !rejoined) process.exitCode = 1;
 });

@@ -13,18 +13,22 @@
       this.controller = new AbortController();
     }
 
-    async connect(room) {
+    async connect(room, remembered=null) {
       if (this.started || this.closed) throw Error('Соединение уже создано');
+      if (room && remembered) throw Error('Выберите один способ подключения');
+      this.remembered = remembered;
       this.started = true;
       this.creator = !room;
       this.identity = await cryptoBox.identity();
       if (this.closed) return;
       const request = { key: this.identity.key };
       if (room) request.room = room;
-      const res = await this.request(room ? 'join' : 'create', request, this.controller.signal);
+      if(remembered) request.hint=await cryptoBox.rendezvous(remembered);
+      const res = await this.request(remembered ? 'rendezvous' : room ? 'join' : 'create', request, this.controller.signal);
       if (this.closed) return;
       this.auth = { room: res.room, ticket: res.ticket };
-      if (room) await this.pair(res.key);
+      if(remembered) this.creator=!res.key;
+      if (room || res.key) await this.pair(res.key);
       else this.events.code(res.room, res.ttl);
       this.wake();
     }
@@ -38,13 +42,20 @@
       this.identity = null;
       this.session = session;
       this.remoteKey = key;
-      this.events.compare(session.verification);
+      if(this.remembered) {
+        this.events.authenticating?.();
+        // Never block the receive loop waiting for its own outbound ACK.
+        this.confirm().catch(e=>this.close(e.message));
+      } else this.events.compare(session.verification);
     }
 
     async confirm() {
       if (this.localVerified || !this.session || this.closed) return;
       this.localVerified = true;
-      await this.enqueue({ type: 'verified' });
+      const message={type:'verified',screen:'rtc1'};
+      if(this.remembered) message.proof=await this.session.prove(this.remembered);
+      if(this.closed)return;
+      await this.enqueue(message);
       this.localAccepted = true;
       this.checkReady();
     }
@@ -119,6 +130,10 @@
           if (this.closed) return;
           this.cursor = packet.seq;
           if (message?.type === 'verified' && !this.remoteVerified) {
+            if (this.remembered ? !await this.session.authentic(this.remembered,message.proof) :
+                Object.hasOwn(message,'proof')) throw Error('Устройство не подтверждено. Повторите привязку по новому коду.');
+            if (this.closed) return;
+            this.canRequestScreen = message.screen === 'rtc1';
             this.remoteVerified = true;
             this.checkReady();
           } else if (this.ready) {
@@ -146,7 +161,7 @@
       clearTimeout(this.timer);
       this.controller.abort();
       this.session?.close();
-      this.session = this.identity = null;
+      this.session = this.identity = this.remembered = null;
       this.queue.splice(0).forEach(item => item.reject(Error(reason)));
       if (this.auth) this.request('leave', this.auth).catch(() => {});
       this.auth = null;

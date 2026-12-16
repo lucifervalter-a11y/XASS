@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
+from starlette.requests import ClientDisconnect
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 
@@ -39,6 +40,10 @@ class Join(Create):
     room: str = Field(pattern=r"^[2-9A-HJ-NP-Z]{10}$")
 
 
+class Rendezvous(Create):
+    hint: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
+
+
 class Ticket(Payload):
     room: str = Field(pattern=r"^[2-9A-HJ-NP-Z]{10}$")
     ticket: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
@@ -57,10 +62,13 @@ async def read_json(request: Request, schema, limit: int):
     if request.headers.get("sec-fetch-site") == "cross-site":
         raise HTTPException(403, "Откройте приложение напрямую")
     data = bytearray()
-    async for part in request.stream():
-        if len(data) + len(part) > limit:
-            raise HTTPException(413, "Слишком большой пакет")
-        data.extend(part)
+    try:
+        async for part in request.stream():
+            if len(data) + len(part) > limit:
+                raise HTTPException(413, "Слишком большой пакет")
+            data.extend(part)
+    except ClientDisconnect:
+        raise HTTPException(499, "Соединение закрыто устройством") from None
     try:
         return schema.model_validate_json(data)
     except (ValidationError, ValueError):
@@ -96,6 +104,7 @@ class Room:
     owner: int
     start: float
     peers: list[Peer]
+    hint: str = ""
 
     def expired(self, now):
         if len(self.peers) == 1:
@@ -145,10 +154,30 @@ class Relay:
             self.sweep()
         return dict(room=code, ticket=first.ticket, ttl=JOIN_SECONDS)
 
+    def rendezvous(self, owner, body):
+        # A local user action on BOTH sides starts this path. The blinded
+        # handle is not proof: peers authenticate the new transcript inside
+        # the encrypted link. Never accept a short-code join to such a room.
+        now = self.prune()
+        verify_key(body.key)
+        for code, room in self.rooms.items():
+            if room.owner != owner or not hmac.compare_digest(room.hint, body.hint):
+                continue
+            if len(room.peers) != 1 or room.peers[0].key == body.key:
+                raise HTTPException(409, "Сеанс уже открыт. Завершите его на обоих устройствах.")
+            if now - room.peers[0].seen >= IDLE_SECONDS:
+                raise gone()
+            second = Peer(body.key, now)
+            room.peers.append(second)
+            return dict(room=code, ticket=second.ticket, key=room.peers[0].key)
+        result = self.create(owner, body)
+        self.rooms[result["room"]].hint = body.hint
+        return result
+
     def join(self, owner, body):
         now = self.prune()
         room = self.rooms.get(body.room)
-        if not room or room.owner != owner or len(room.peers) != 1 or room.peers[0].key == body.key:
+        if not room or room.hint or room.owner != owner or len(room.peers) != 1 or room.peers[0].key == body.key:
             raise gone()
         verify_key(body.key)
         if now - room.peers[0].seen >= IDLE_SECONDS:
@@ -203,6 +232,10 @@ def build_router(require_owner, *, relay=None, prefix="/api/mini/link"):
     @router.post("/create")
     async def create(request: Request, owner=Depends(require_owner)):
         return private(relay.create(owner.user_id, await read_json(request, Create, 512)))
+
+    @router.post("/rendezvous")
+    async def rendezvous(request: Request, owner=Depends(require_owner)):
+        return private(relay.rendezvous(owner.user_id, await read_json(request, Rendezvous, 512)))
 
     @router.post("/join")
     async def join(request: Request, owner=Depends(require_owner)):
