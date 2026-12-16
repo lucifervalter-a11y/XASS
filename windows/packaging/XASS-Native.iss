@@ -1,5 +1,5 @@
 #ifndef XassVersion
-  #define XassVersion "0.21.0"
+  #error XassVersion must match the verified application version
 #endif
 #ifndef SourceDir
   #error SourceDir must be the verified staged payload

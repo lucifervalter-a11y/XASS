@@ -72,8 +72,17 @@ if ($LASTEXITCODE -ne 0) { throw 'Automatic updater consent and rejection safety
 if ($LASTEXITCODE -ne 0) { throw 'Pairing import isolation and cancellation tests failed.' }
 
 $Native = Join-Path $BuildRoot 'native'
-& dotnet publish (Join-Path $PSScriptRoot 'Xass.Native\Xass.Native.csproj') -c Release -r win-x64 -p:RuntimeIdentifiers=win-x64 -p:Platform=x64 -o $Native
+# The local checkout may not represent HEAD. Stamp the same verified release
+# identity as build-info.json, never an unrelated hash from a dirty tree.
+$ProductVersion = "$Version+$Revision"
+& dotnet publish (Join-Path $PSScriptRoot 'Xass.Native\Xass.Native.csproj') -c Release -r win-x64 -p:RuntimeIdentifiers=win-x64 -p:Platform=x64 "-p:Version=$Version" "-p:FileVersion=$Version.0" "-p:InformationalVersion=$ProductVersion" -p:IncludeSourceRevisionInInformationalVersion=false -o $Native
 if ($LASTEXITCODE -ne 0) { throw 'WinUI publish failed.' }
+foreach ($Binary in 'Xass.Native.exe', 'Xass.Native.dll') {
+    $BuiltFile = Get-Item -LiteralPath (Join-Path $Native $Binary) -ErrorAction Stop
+    if ($BuiltFile.VersionInfo.FileVersion -ne "$Version.0" -or $BuiltFile.VersionInfo.ProductVersion -ne $ProductVersion) {
+        throw "Windows file version mismatch for $Binary."
+    }
+}
 $Metadata = Join-Path $BuildRoot 'build-info.json'
 $BuildInfo = @{ version = $Version; revision = $Revision; distribution = $Distribution; local_build = ($Revision -eq 'local-build') } | ConvertTo-Json
 [IO.File]::WriteAllText($Metadata, $BuildInfo, (New-Object Text.UTF8Encoding($false)))

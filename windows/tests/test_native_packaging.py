@@ -209,6 +209,17 @@ class PackagingTests(unittest.TestCase):
                     package.require_files(root, required)
                 path.write_bytes(b'fixture')
 
+    def test_installer_and_file_properties_follow_the_same_version(self):
+        script = (ROOT / 'windows/build_installer.ps1').read_text(encoding="utf-8")
+        for value in ('"-p:Version=$Version"', '"-p:FileVersion=$Version.0"', 'VersionInfo.FileVersion',
+                      '"$Version.0"', '"/DXassVersion=$Version"', '"$Version+$Revision"',
+                      'VersionInfo.ProductVersion', '-p:IncludeSourceRevisionInInformationalVersion=false'):
+            self.assertIn(value, script)
+        installer = (ROOT / 'windows/packaging/XASS-Native.iss').read_text(encoding="utf-8")
+        self.assertIn('#error XassVersion', installer)
+        self.assertNotIn('#define XassVersion', installer)
+        self.assertIn('VersionInfoVersion={#XassVersion}.0', installer)
+
     def test_installer_is_separate_per_user_and_preserves_data(self):
         installer = (ROOT / 'windows/packaging/XASS-Native.iss').read_text()
         for contract in ('PrivilegesRequired=lowest', 'UsePreviousAppDir=yes', 'CloseApplications=yes',
