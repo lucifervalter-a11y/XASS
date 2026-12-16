@@ -135,6 +135,46 @@ class MusicEnrichmentApiTests(MusicApiTests):
             self.assertGreater(record.revision, 0)
             self.assertEqual(record.result, {})
 
+    async def test_uploaded_cover_survives_rename_lookup_confirmation_and_restore(self):
+        from test_music_artwork import png_bytes
+        track, route = await self.prepared()
+        base = route.removesuffix("/enrichment")
+        data = png_bytes((63, 88))
+        r = await self.request("PUT", base+"/artwork", content=data,
+                               headers={**self.headers, "Content-Type": "image/png"})
+        self.assertEqual(r.status_code, 200, r.text)
+        original = (await self.request("GET", base+"/artwork")).content
+        self.assertTrue(original.startswith(b"\xff\xd8\xff"))
+
+        async def check():
+            async with self.sessions() as session:
+                record = await session.get(MusicEnrichment, track["id"])
+                self.assertEqual(record.artwork_data, original)
+                self.assertEqual(record.result["manual_artwork"]["source"], "owner")
+            self.assertEqual((await self.request("GET", base+"/artwork")).content, original)
+            info = (await self.request("GET",route)).json()["enrichment"]
+            self.assertTrue(info["artwork_available"])
+            self.assertEqual(info["artwork_source"], "owner")
+
+        edited = await self.request("PATCH", base, json={"title":"My restored track", "artist":"Performer"})
+        self.assertEqual(edited.status_code, 200, edited.text)
+        await check()
+        await self.expire_lookup_cache(track["id"])
+        candidate = {"status":"candidate","candidates":[self.matched()["candidate"]],"lyrics":empty_lyrics()}
+        with patch("app.music_enrichment_api.catalog_lookup", AsyncMock(return_value=(candidate,b"other"))):
+            result = await self.request("POST", route, json={"refresh":True})
+        self.assertEqual(result.status_code,200)
+        token = result.json()["enrichment"]["candidate_token"]
+        await check()
+        with patch("app.music_enrichment_api.catalog_lookup", AsyncMock(return_value=(self.matched(), b"different"))):
+            accepted = await self.request("POST", route+"/confirm", json={"candidate_token":token,"index":0})
+        self.assertEqual(accepted.status_code,200)
+        await check()
+        restored = await self.request("POST", route+"/restore")
+        self.assertEqual(restored.status_code,200)
+        self.assertEqual(restored.json()["track"]["title"],"My restored track")
+        await check()
+
     async def test_same_value_edit_during_refresh_preserves_manual_dismissal(self):
         track, route = await self.prepared()
         with patch("app.services.music_enrichment.enrich_track", AsyncMock(return_value=self.matched())), \

@@ -395,6 +395,74 @@ class InboxTests(unittest.IsolatedAsyncioTestCase):
         await self.worker.offers(catchup=False)
         self.client.send_message.assert_not_called()
 
+    async def test_old_held_event_must_not_silence_a_new_deletion(self):
+        await self.worker.after_batch(0)
+        self.client.send_message.return_value = {"message_id": 88, "chat": {"type": "private", "id": 101}}
+        await self.ingest(self.msg("should stay private"))
+        await self.ingest(self.gone())
+        with patch("app.services.inbox_worker.is_quiet_hours", return_value=True):
+            await self.worker.after_batch(2)
+        self.client.send_message.assert_not_called()
+        async with self.sessions() as s:
+            (await s.scalar(select(InboxVersion).filter_by(kind="delete"))).at -= 600
+            await s.commit()
+        await self.ingest(self.msg("new card", mid=72))
+        await self.ingest(self.gone(mids=[72]))
+        with patch.object(self.worker, "_pace", AsyncMock()):
+            await self.worker.after_batch(2)
+            await self.worker.offers(catchup=False)
+        self.assertEqual(self.client.send_message.await_count, 2)
+        old, fresh = self.client.send_message.await_args_list
+        self.assertTrue(old.kwargs["disable_notification"])
+        self.assertIn("Удалено: 1", old.args[1])
+        self.assertNotIn("should stay private", str(self.client.send_message.await_args_list))
+        self.assertIn("new card", fresh.args[1])
+        self.assertFalse(fresh.kwargs["disable_notification"])
+        async with self.sessions() as s:
+            rows = await s.scalars(select(InboxVersion.notice_state).filter_by(kind="delete").order_by(InboxVersion.id))
+            self.assertEqual(list(rows), ["quiet_digest", "card"])
+
+    async def test_stale_sound_button_explains_how_to_return_without_changing_prefs(self):
+        await self.worker.after_batch(0)
+        await self.ingest(self.cb("silent", old=True))
+        self.client.answer_callback_query.assert_awaited_once()
+        alert = self.client.answer_callback_query.await_args.kwargs
+        self.assertIn("/settings", alert["text"])
+        self.assertTrue(alert["show_alert"])
+        self.client.send_message.assert_not_called()
+        self.client.edit_message_text.assert_not_called()
+        async with self.sessions() as s:
+            prefs = await preferences(s, 101, self.settings)
+            self.assertTrue(ui.sound_enabled(prefs, 101))
+
+    async def test_slow_attachment_does_not_block_web_test_or_leave_tasks(self):
+        from app.services.inbox_delivery import enqueue
+        downloading, accepted = asyncio.Event(), asyncio.Event()
+
+        async def hold(*_):
+            downloading.set()
+            await asyncio.Event().wait()
+
+        async def accept(*args, **kw):
+            accepted.set()
+            return {"message_id": 88, "chat": {"type": "private", "id": 101}}
+
+        self.client.send_message.side_effect = accept
+        async with self.sessions() as s:
+            await preferences(s, 101, self.settings)
+            self.assertTrue(await enqueue(s, 101, "test"))
+            await s.commit()
+        with patch.object(self.worker.music, "start", AsyncMock()), patch("app.services.inbox_worker.collect_one", hold):
+            await self.worker.start(queued=0)
+            await asyncio.wait_for(downloading.wait(), 4)
+            await asyncio.wait_for(accepted.wait(), 4)
+            self.assertFalse(self.worker.cache_task.done())
+            self.client.send_message.assert_awaited_once()
+            self.assertEqual(self.client.send_message.await_args.args[0], 101)
+            await self.worker.close()
+            self.assertTrue(self.worker.request_task.done())
+            self.assertTrue(self.worker.cache_task.done())
+
     async def test_old_alert_quiet_during_startup_even_when_delayed(self):
         await self.ingest(self.msg("backlog"))
         await self.ingest(self.gone())

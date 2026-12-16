@@ -61,6 +61,8 @@ def result_json(record):
         result = {"status": "disabled", "lyrics": empty_lyrics()}
     result["can_restore"] = bool(record and record.original and not record.dismissed)
     result["artwork_available"] = stored_artwork_available(record)
+    if result["artwork_available"]:
+        result["artwork_source"] = "owner" if owner_cover(record) else "catalog"
     result["owner_lyrics_available"] = bool(record and (record.owner_lyrics or {}).get("text"))
     result["owner_lyrics_enabled"] = result["owner_lyrics_available"] and not bool(record.owner_lyrics.get("disabled"))
     companions = lyrics_companions(record)
@@ -152,10 +154,28 @@ def with_aligned_lyrics_companions(lyrics: dict, companions: dict) -> dict:
     return result
 
 
+def owner_cover(record) -> dict | None:
+    data = record.result if record and isinstance(record.result, dict) else {}
+    value = data.get("manual_artwork")
+    if record and record.artwork_data and isinstance(value, dict) and value.get("source") == "owner":
+        return value
+    return None
+
+
+def replace_catalog(record, result, artwork):
+    """Catalog data can update the suggestions, not an uploaded image."""
+    saved = owner_cover(record)
+    result = dict(result)
+    result.pop("manual_artwork", None)
+    if saved:
+        result["manual_artwork"] = dict(saved)
+    else:
+        record.artwork_data = artwork if artwork and len(artwork) <= 384 * 1024 else None
+    record.result = result
+
+
 def stored_artwork_available(record) -> bool:
-    result = record.result if record and isinstance(record.result, dict) else {}
-    manual = result.get("manual_artwork") if isinstance(result.get("manual_artwork"), dict) else {}
-    return bool(record and record.artwork_data and (not record.dismissed or manual.get("source") == "owner"))
+    return bool(record and record.artwork_data and (not record.dismissed or owner_cover(record)))
 
 
 async def catalog_lookup(snapshot, candidate=None, *, refresh=False):
@@ -315,12 +335,11 @@ async def enrich_saved_track(session, track_id, *, refresh=False):
         if record is None:
             record = MusicEnrichment(track_id=track_id, original=original, owner_lyrics={})
             session.add(record)
-        record.result = result
+        replace_catalog(record, result, artwork)
         record.original = original
         record.revision = (record.revision or 0) + 1
         record.dismissed = False
         record.checked_at = now
-        record.artwork_data = artwork if artwork and len(artwork) <= 384 * 1024 else None
         for field, value in changes.items():
             setattr(snapshot, field, value)
         record.fingerprint = fingerprint(snapshot)
@@ -382,7 +401,8 @@ def build_router(require_owner):
                     setattr(track, key, value)
             record.dismissed = True
             record.revision += 1
-            record.artwork_data = None
+            if not owner_cover(record):
+                record.artwork_data = None
             record.fingerprint = fingerprint(track)
             await session.commit()
         return {"ok": True, "track": track_json(track), "enrichment": result_json(record)}
@@ -411,11 +431,10 @@ def build_router(require_owner):
             raise HTTPException(409, "Песня или результаты поиска изменились. Повторите выбор.")
         for key, value in values.items():
             setattr(track, key, value)
-        record.result = {"status": "confirmed", "candidate": candidate, "lyrics": selected.get("lyrics") or empty_lyrics(),
+        replace_catalog(record, {"status": "confirmed", "candidate": candidate, "lyrics": selected.get("lyrics") or empty_lyrics(),
             "provenance": selected.get("provenance") or record.result.get("provenance", []),
             "lookup_status": selected.get("status", "not_found"), "lookup_reason": selected.get("reason", ""),
-            "artwork": selected.get("artwork", {"status": "not_found"}), "artwork_reason": selected.get("artwork_reason", "")}
-        record.artwork_data = artwork if artwork and len(artwork) <= 384 * 1024 else None
+            "artwork": selected.get("artwork", {"status": "not_found"}), "artwork_reason": selected.get("artwork_reason", "")}, artwork)
         record.dismissed = False
         record.revision += 1
         record.fingerprint = fingerprint(track)

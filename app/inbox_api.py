@@ -17,7 +17,7 @@ from app.services import inbox_delivery as delivery, inbox_ui as ui, miniapp, in
 from app.services.app_config import is_chat_muted
 from app.services.heartbeat import is_quiet_hours
 from app.services.inbox_media import file_location
-from app.services.personal_inbox import number, permitted, preferences
+from app.services.personal_inbox import number, permitted, preferences, last_content
 from app.services.worker_status import snapshot
 
 
@@ -25,6 +25,13 @@ class Options(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     action: Literal["cards", "digest", "sound", "silent", "mute", "pause", "enable",
                     "quiet_silent", "quiet_defer", "restore"]
+
+
+class DialogSearch(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    query: str = Field(min_length=1, max_length=100)
+    before: int = Field(default=0, ge=0, lt=2**53)
+    deleted: bool = False
 
 
 class Check(BaseModel):
@@ -128,7 +135,9 @@ def build_router(settings, require_owner, proof):
                         reason = "прежняя привязка отключена"
                     elif cfg and is_chat_muted(cfg, item.chat_id) and not version.notice_state:
                         reason = "для этого диалога уведомления отключены"
+                    source = await last_content(session, item)
                     result["last"] = dict(reason=reason, state=version.notice_state,
+                                          content=ui.content_status(source), has_text=bool(source and source.body),
                                           version=version.id if can_replay else None)
         return result
 
@@ -185,9 +194,7 @@ def build_router(settings, require_owner, proof):
         await session.commit()
         return dict(ok=True)
 
-    @router.get("/dialogs")
-    async def dialogs(before: int = Query(0, ge=0, lt=2**53), deleted: bool = False,
-                      user=Depends(identify), session=Depends(get_session)):
+    async def dialog_page(session, user, before, deleted, search=""):
         require_history(await session.get(Prefs, user))
         q = ui.scoped(user, owner()).with_only_columns(
             Item.chat_id, func.max(Item.id).label("recent"), func.count(func.distinct(Item.id)).label("count"),
@@ -198,11 +205,34 @@ def build_router(settings, require_owner, proof):
         if before:
             q = q.having(func.max(Item.id) < before)
         q = q.subquery()
-        rows = (await session.execute(select(q, Item.label).join(Item, Item.id == q.c.recent)
-                                      .order_by(q.c.recent.desc()).limit(51))).all()
+        # Fold names in Python: the built-in SQLite lower() is ASCII only.
+        # Read just one authorized label/handle per dialog, not the bodies.
+        lookup = select(q, Item.label, Item.peer_username).join(Item, Item.id == q.c.recent).order_by(q.c.recent.desc())
+        term = search.strip().casefold().lstrip("@")
+        rows = []
+        matches = await session.stream((lookup if term else lookup.limit(51)).execution_options(yield_per=100))
+        try:
+            async for r in matches:
+                if term and term not in (r.label or "").casefold() and term not in (r.peer_username or "").casefold():
+                    continue
+                rows.append(r)
+                if len(rows) == 51:
+                    break
+        finally:
+            await matches.close()
         return dict(ok=True, next=rows[49].recent if len(rows) > 50 else 0,
                     items=[dict(id=r.chat_id, name=r.label or "Личный диалог", count=r._mapping["count"])
                            for r in rows[:50]])
+
+    @router.get("/dialogs")
+    async def dialogs(before: int = Query(0, ge=0, lt=2**53), deleted: bool = False,
+                      user=Depends(identify), session=Depends(get_session)):
+        return await dialog_page(session, user, before, deleted)
+
+    @router.post("/dialogs/search")
+    async def search_dialogs(payload: DialogSearch, user=Depends(identify), session=Depends(get_session)):
+        # Search is read-only. Keep the query out of proxy URLs and access logs.
+        return await dialog_page(session, user, payload.before, payload.deleted, payload.query)
 
     @router.get("/messages")
     async def messages(chat: int = Query(gt=0, lt=2**53), before: int = Query(0, ge=0, lt=2**53),

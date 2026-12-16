@@ -244,6 +244,18 @@
     want(playing);
     if (open && expanded) load();
   }
+  function invalidate(id) {
+    pending.get(id)?.abort();pending.delete(id);
+    queue.delete(id);
+    const old=covers.get(id);
+    if(old?.url)URL.revokeObjectURL(old.url);
+    covers.delete(id);
+    if(playing===id){
+      generation++;lookup?.abort();reset('');retries=0;
+      applyCover(id,null);want(id);
+      if(open&&expanded)load();
+    }
+  }
   function mediaArtwork(id) {
     const url = covers.get(id)?.url;
     return url ? [{ src: url, type: 'image/jpeg' }] : [{ src: new URL('/assets/xass-app-icon-512.png', location.origin).href,
@@ -266,7 +278,7 @@
   for (const id of ['logoutBtn', 'logoutAllBtn']) $(id)?.addEventListener('click', cleanup);
   root.addEventListener('pagehide', cleanup);
   root.addEventListener('pageshow', () => { if (state.current && state.enabled) current(state.current); list(); });
-  X.presentation = { list, player: current, progress, mediaArtwork, expanded(value) {
+  X.presentation = { list, player: current, progress, mediaArtwork, invalidate, expanded(value) {
     expanded = value;
     if (!value) {
       generation++; lookup?.abort(); clearTimeout(refresh);

@@ -338,6 +338,8 @@ class OriginalTests(unittest.IsolatedAsyncioTestCase):
         r = await web.get("/proxy.php",params={"_p":path+"status"})
         data = json.loads(r.json()["_b"])
         self.assertEqual(data["last"]["state"],"card")
+        self.assertEqual(data["last"]["content"],"Содержимое сохранено")
+        self.assertTrue(data["last"]["has_text"])
         self.assertNotIn("Карточка автора",r.text)
         self.assertTrue(data["sound"] and data["cards"] and data["connected"])
         self.assertEqual(set(data["events"]),{"create","edit","delete"})
@@ -351,6 +353,45 @@ class OriginalTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.api.send_message.await_args.args[0],101)
         self.assertIn("По вашему запросу", self.api.send_message.await_args.args[1])
         self.assertEqual((await web.get(path+"status")).json()["request"]["state"],"sent")
+
+    async def test_dialog_search_is_private_and_not_limited_to_first_page(self):
+        from app.inbox_models import InboxMessage, InboxPreferences, InboxVersion
+        web = await self.inbox_gateway()
+        path = "/api/mini/inbox/dialogs"
+        async with self.db() as session:
+            session.add(InboxPreferences(account_id=101, enabled=True))
+            for idx in range(60):
+                session.add(InboxMessage(id=idx+1, account_id=101, connection_id="a", chat_id=500+idx, message_id=1,
+                    label="Ёжик" if idx == 0 else "Имя " + str(idx),
+                    peer_username="first_person" if idx == 0 else None, deleted=idx == 0))
+            session.add(InboxMessage(id=100, account_id=202, connection_id="b", chat_id=500, message_id=1,
+                                     label="Другое имя", deleted=True))
+            session.add(InboxMessage(id=101, account_id=101, connection_id="a", chat_id=799, message_id=2,
+                                     label="Скрытый", restricted=True))
+            await session.flush()
+            for item in [*range(1,61),100,101]:
+                session.add(InboxVersion(item_id=item, account_id=202 if item==100 else 101,
+                    event_key="tg:" + str(item), kind="create", body="Секретное содержимое", at=100))
+            await session.commit()
+        self.assertNotIn("Ёжик", (await web.get(path)).text)
+        async def find(term, **kw):
+            r = await web.post("/proxy.php", params={"_p":path+"/search"}, json={"query":term, **kw})
+            self.assertIn("no-store", r.headers["cache-control"])
+            self.assertNotIn("Секретное содержимое",r.text)
+            self.assertNotIn(term, str(r.request.url))
+            self.assertEqual(r.json()["_s"],200)
+            return json.loads(r.json()["_b"])
+        for term in ("ёЖИК", "@first_PERSON"):
+            self.assertEqual((await find(term, deleted=True))["items"],[{"id":500,"name":"Ёжик","count":1}])
+        first=await find("ИМЯ")
+        next_page=await find("ИМЯ", before=first["next"])
+        self.assertEqual(len(first["items"]),50)
+        self.assertEqual(len(next_page["items"]),9)
+        self.assertEqual(next_page["next"],0)
+        for term in ("Другое", "Скрытый", "Секретное"):
+            self.assertEqual((await find(term))["items"],[])
+        for payload in ({"query":"x","account":202},{"query":"x"*101}):
+            self.assertEqual((await web.post(path+"/search",json=payload)).status_code,422)
 
     async def test_inbox_web_guest_scope_and_revoke_queued(self):
         from app.services.inbox_delivery import process_one
@@ -376,6 +417,12 @@ class OriginalTests(unittest.IsolatedAsyncioTestCase):
         r = await web.get(p+"dialogs?deleted=1")
         self.assertEqual(r.json()["items"],[{"id":777,"name":"Тест","count":1}])
         r = await web.get(p+"messages?chat=777&deleted=1")
+        guest = await web.get(p+"status")
+        self.assertFalse(guest.json()["owner"])
+        self.assertNotIn("Карточка автора", guest.text)
+        self.assertNotIn("Только для гостя", guest.text)
+        self.assertNotIn("Зеркало", guest.text)
+        self.assertNotEqual(guest.json()["last"]["version"], vid)
         self.assertIn("Только для гостя",r.text)
         self.assertNotIn("Карточка автора",r.text)
         self.assertEqual(len(r.json()["items"][0]["versions"]),2)
@@ -388,6 +435,49 @@ class OriginalTests(unittest.IsolatedAsyncioTestCase):
         await process_one(self.worker)
         self.api.send_message.assert_not_called()
         self.assertEqual((await web.get(p+"messages?chat=777")).status_code,403)
+
+    async def test_inbox_web_read_does_not_authorize_an_action(self):
+        from app import main
+        from app.services.pwa_auth import COOKIE_NAME, issue_session
+        web = await self.inbox_gateway()
+        self.enterContext(patch.object(main.settings, "setup_api_key", "test-session-signing-only"))
+        p = "/api/mini/inbox/"
+        del web.headers["X-Telegram-Init-Data"]
+        self.assertEqual((await web.get(p+"status")).status_code,401)
+        web.cookies.set(COOKIE_NAME,issue_session(miniapp.MiniAppUser(101,"","","",True),main.settings))
+        r = await web.get(p+"status")
+        self.assertEqual(r.status_code,200)
+        self.assertIn("no-store", r.headers["cache-control"])
+        self.assertTrue(r.json()["owner"])
+        self.assertEqual((await web.post(p+"settings",json={"action":"mute"})).status_code,428)
+        self.assertEqual((await web.post(p+"request",json={"kind":"test"})).status_code,428)
+        self.assertIsNone((await web.get(p+"status")).json()["request"])
+        self.assertTrue((await web.get(p+"status")).json()["digests"])
+        web.headers["X-Telegram-Init-Data"] = self.signed(user=202)
+        self.assertEqual((await web.get(p+"status")).status_code,403)
+        self.api.send_message.assert_not_called()
+
+    async def test_id_only_replay_never_borrows_a_nearby_message(self):
+        from app.services.inbox_delivery import process_one
+        web = await self.inbox_gateway()
+        p = "/api/mini/inbox/"
+        await self.worker.after_batch(0)
+        self.worker._pace = AsyncMock()
+        self.api.send_message.return_value={"message_id":7,"chat":{"type":"private","id":101}}
+        await self.send_change()
+        async with self.db() as session:
+            await self.worker.handle_update(session, {"update_id":83, "deleted_business_messages":{
+                "business_connection_id":"a", "message_ids":[15], "chat":{"type":"private","id":777}}})
+        event = (await web.get(p+"status")).json()["last"]
+        self.assertFalse(event["has_text"])
+        self.assertIn("только номер", event["content"])
+        replay = await web.post(p+"request",json={"kind":"replay","version":event["version"]})
+        self.assertEqual(replay.status_code, 200)
+        self.assertTrue(await process_one(self.worker))
+        args = self.api.send_message.await_args.args
+        self.assertEqual(args[0], 101)
+        self.assertIn("только номер", args[1])
+        self.assertNotIn("Карточка автора", args[1])
 
     async def test_inbox_web_quiet_opt_in_and_bad_ack(self):
         from app.services.inbox_delivery import process_one

@@ -127,6 +127,17 @@ def live_cards(prefs, owner):
         prefs.notice_format == "auto" and prefs.account_id == owner)
 
 
+def content_status(prev):
+    """No personal content or identifiers in delivery checks."""
+    if prev and (prev.body or prev.media_path):
+        return "Содержимое сохранено"
+    if prev and prev.file_status == "queued":
+        return "Файл ещё загружается"
+    if prev and prev.file_id:
+        return "Есть ссылка на файл, копии нет"
+    return "Пришёл только номер, исходника нет"
+
+
 def deletion_notice(version, prefs, quiet):
     """A reserved send or 'later' is not proof of delivery or reading."""
     if not version.notify:
@@ -197,11 +208,8 @@ async def diagnostics(session, prefs, settings, *, check=None):
              "Последняя правка: " + (when(stats["edit"], settings) if stats.get("edit") else "нет")]
     if last:
         prev = await last_content(session, last[1])
-        available = prev and (prev.body or prev.media_path)
         lines += ["Последнее удаление: " + when(last[0].at, settings),
-                  "Содержимое сохранено" if available else "Файл ещё загружается" if prev and
-                  prev.file_status == "queued" else "Есть ссылка на файл, копии нет" if prev and
-                  prev.file_id else "Пришёл только номер, исходника нет",
+                  content_status(prev),
                   "Уведомление об удалении: " + deletion_notice(last[0], prefs, defer)]
     else:
         lines.append("Последнее удаление: нет")
@@ -213,7 +221,8 @@ async def diagnostics(session, prefs, settings, *, check=None):
     if not connected or check == "unconfirmed":
         lines.append("В Telegram проверьте «Для бизнеса → Чат-боты» и список доступных диалогов.")
     return Screen("\n".join(lines), [[("Удалённые", "delete"), ("Правки", "edit")],
-                                    [("Обновить", "diagnostics"), ("Настройки", "settings")], back()])
+                                    [("Обновить", "diagnostics"), ("Настройки", "settings")], back()],
+                  web_view="inbox-settings")
 
 
 def settings_view(prefs, owner=None):

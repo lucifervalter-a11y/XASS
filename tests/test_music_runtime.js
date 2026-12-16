@@ -33,6 +33,24 @@ function runtime(api, options={}) {
 }
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 
+test('recovered tracks compare the file locally; matching size is not proof and no name or bytes leave the device',async()=>{
+  const data = new TextEncoder().encode('fake local sample');
+  const digest = Buffer.from(await webcrypto.subtle.digest('SHA-256',data)).toString('hex');
+  const r = runtime(()=>({status:200,data:{ok:true,size:data.length,sha256:digest}}));
+  const track={id:7,title:'Восстановлено с ПК',artist:'',size:data.length};
+  const source={size:data.length,name:'Группа_—_Название.mp3',arrayBuffer:async()=>data.buffer};
+  const result=await r.music.localNames(track,source);
+  assert.equal(result.title,'Название');assert.equal(result.artist,'Группа');
+  assert.equal(track.title,'Восстановлено с ПК','a match only populates a preview');
+  await assert.rejects(r.music.localNames(track,{...source,arrayBuffer:async()=>new Uint8Array(data.length).buffer}),/Другой файл/);
+  await assert.rejects(r.music.localNames(track,{...source,name:'Восстановлено с ПК.mp3'}),/не содержит/);
+  await assert.rejects(r.music.localNames(track,{...source,size:2}),/Размер/);
+  await assert.rejects(r.music.localNames({...track,size:1e9},{...source,size:1e9}),/64 МБ/);
+  assert.equal(r.requests.length,3);
+  assert(r.requests.every(q=>q.path==='music/tracks/7/local-match'&&q.method==='GET'&&!q.body));
+  assert.equal(JSON.stringify(r.requests).includes('Группа'),false);
+});
+
 test('media URL accepts only exact ticketed library paths, never arbitrary origins or extra parameters',()=>{
   const {music}=runtime();const url=new URL(music.mediaUrl('/api/music/tracks/42/stream?ticket=opaque-test_ticket.abc'));
   assert.equal(url.origin,'https://xass.example');assert.equal(url.pathname,'/proxy.php');assert.equal(url.searchParams.get('_media'),'1');

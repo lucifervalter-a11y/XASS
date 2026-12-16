@@ -248,6 +248,56 @@
     return [1,2,3,4].map(()=>`<div class="xm-skeleton" aria-hidden="true"><div class="xm-skeleton-art"></div><div class="xm-skeleton-lines"><div class="xm-skeleton-title"></div><div class="xm-skeleton-sub"></div></div><div class="xm-skeleton-time"></div></div>`).join('');
   }
 
+  // Selecting a file here only compares its bytes in this WebView. Never
+  // post the file/path to XASS or include it in a music upload request.
+  async function localNames(track,file){
+    if(!file || !file.size || file.size!==track.size)throw Error('Размер отличается. Выберите тот же аудиофайл.');
+    if(file.size>64*1024*1024)throw Error('Файл больше 64 МБ. Впишите название вручную.');
+    if(!crypto?.subtle?.digest)throw Error('Сверка доступна только при защищённом подключении.');
+    const check=await request('tracks/'+track.id+'/local-match');
+    if(check.size!==file.size||!/^[a-f0-9]{64}$/.test(check.sha256))throw Error('Не удалось проверить исходную запись.');
+    const bytes=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
+    const digest=Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('');
+    if(digest!==check.sha256)throw Error('Другой файл. Название и исполнитель не изменены.');
+    const stem=String(file.name||'').split(/[\\/]/).pop().replace(/\.(mp3|wav|flac|ogg|m4a)$/i,'')
+      .replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g,'').replace(/[_\s]+/g,' ').trim();
+    if(!stem || /^(?:[a-f0-9]{24,}|Восстановлено с ПК|Из XASS · [a-f0-9]+|audio)$/i.test(stem))
+      throw Error('Запись совпала, но имя файла не содержит названия. Заполните его вручную.');
+    const parts=stem.split(/\s+[—–-]\s+/);
+    const split=parts.length===2&&parts.every(part=>part.trim());
+    return {title:(split?parts[1]:stem).slice(0,240),artist:split?parts[0].slice(0,240):track.artist||''};
+  }
+  function editTrack(track) {
+    if(!track)return;
+    const restored=/^Восстановлено с ПК$/i.test(track.title.trim());
+    const input=(key,label)=>'<label class="xm-field">'+label+'<input autocomplete="off" name="'+key+
+      '" value="'+esc(track[key]||'')+'" maxlength="240"'+(key==='title'?' required':'')+'></label>';
+    dialog('Информация о треке','<form id="xmTrackForm" data-id="'+track.id+'">'+
+      (restored?'<p class="xm-muted">В копии с ПК нет названия. Выберите тот же файл с исходным именем или впишите данные вручную.</p>':'')+
+      '<label class="xm-field">Сверить с файлом на устройстве<input id="xmMatch" type="file" accept=".mp3,.wav,.flac,.ogg,.m4a"></label>'+
+      '<p class="xm-muted" id="xmCheck" role="status">Аудио не отправляется. Для сверки — до 64 МБ.</p>'+
+      input('title','Название')+input('artist','Исполнитель')+input('album','Альбом')+
+      '<button class="xm-primary" type="submit">Сохранить</button></form>');
+    const match=$('xmMatch'),form=$('xmTrackForm'),hint=$('xmCheck'),submit=form.querySelector('[type="submit"]');
+    match.onchange=async()=>{
+      const file=match.files?.[0];if(!file)return;
+      const title=form.elements.title,artist=form.elements.artist;
+      const before=[title.value,artist.value];
+      match.disabled=submit.disabled=true;
+      hint.textContent='Сверяем на устройстве…';
+      try{
+        const names=await localNames(track,file);
+        if(!form.isConnected||!$('xmDialog').open)return;
+        if(before[0]!==title.value||before[1]!==artist.value){
+          hint.textContent='Файл совпал. Ваши исправления сохранены в форме.';return;
+        }
+        title.value=names.title;artist.value=names.artist;
+        hint.textContent='Файл совпал. Проверьте данные из его имени и нажмите «Сохранить».';
+      }catch(error){hint.textContent=error.message||'Не удалось прочитать файл.';}
+      finally{match.value='';match.disabled=submit.disabled=false;}
+    };
+  }
+
   function dialog(title,content){$('xmDialogTitle').textContent=title;$('xmDialogBody').innerHTML=content;$('xmDialog').showModal();}
   function closeDialog(){$('xmDialog').close();}
   function notice(error){const text=error?.message||String(error);X.toast(text);return text;}
@@ -522,7 +572,7 @@
       case 'add-to-playlist':dialog('Добавить в плейлист',`<div class="xm-menu">${s.playlists.map(p=>`<button data-xm="playlist-add" data-id="${id}" data-playlist="${p.id}">${esc(p.name)}</button>`).join('')||'<p class="xm-muted">Сначала создайте плейлист на вкладке «Плейлисты».</p>'}</div>`);break;
       case 'playlist-add':{const p=s.playlists.find(p=>p.id===Number(el.dataset.playlist));const result=await request('playlists/'+p.id,'PUT',{name:p.name,track_ids:[...new Set([...p.track_ids,id])]});Object.assign(p,result.playlist);closeDialog();renderLibrary();X.toast('Добавлено в плейлист');break;}
       case 'delete-playlist':closeDialog();if(s.playerOpen)playerOpen(false);X.ask('Удалить плейлист? Сами треки останутся в библиотеке.',async confirmed=>{if(!confirmed)return;try{await request('playlists/'+id,'DELETE');s.playlists=s.playlists.filter(p=>p.id!==id);s.playlist=null;renderLibrary();}catch(e){notice(e);}});break;
-      case 'edit-track':{const t=s.tracks.find(t=>t.id===id);dialog('Информация о треке',`<form id="xmTrackForm" data-id="${id}"><label class="xm-field">Название<input name="title" value="${esc(t.title)}" maxlength="240" required></label><label class="xm-field">Исполнитель<input name="artist" value="${esc(t.artist||'')}" maxlength="240"></label><button class="xm-primary" type="submit">Сохранить</button></form>`);break;}
+      case 'edit-track':editTrack(s.tracks.find(t=>t.id===id));break;
       case 'delete-track':closeDialog();if(s.playerOpen)playerOpen(false);X.ask('Убрать трек из библиотеки? Файл останется на сервере для восстановления.',async confirmed=>{if(!confirmed)return;try{await request('tracks/'+id,'DELETE');if(s.current?.id===id){audio.pause();if(native())nativeSend('stop');if(s.device!=='local')await control('stop');s.current=null;playerOpen(false);renderPlayer();}s.tracks=s.tracks.filter(t=>t.id!==id);s.playlists.forEach(p=>p.track_ids=p.track_ids.filter(v=>v!==id));renderLibrary();}catch(e){notice(e);}});break;
       case 'devices':await devices();break;
       case 'choose-device':await chooseDevice(el.dataset.device);break;
@@ -550,7 +600,7 @@
   root.addEventListener('click',event=>{const el=event.target.closest('[data-xm]');if(!el||el.disabled)return;Promise.resolve(action(el.dataset.xm,el)).catch(notice);});
   root.addEventListener('submit',async event=>{
     if(!['xmPlaylistForm','xmTrackForm'].includes(event.target.id))return;event.preventDefault();const form=event.target,data=new FormData(form),id=Number(form.dataset.id);const submit=form.querySelector('[type="submit"]');submit.disabled=true;
-    try{if(form.id==='xmPlaylistForm'){const result=await request('playlists'+(id?'/'+id:''),id?'PUT':'POST',{name:String(data.get('name')).trim(),track_ids:data.getAll('track').map(Number)});s.playlists=s.playlists.filter(p=>p.id!==result.playlist.id);s.playlists.unshift(result.playlist);}else{const result=await request('tracks/'+id,'PATCH',{title:String(data.get('title')).trim(),artist:String(data.get('artist')).trim()});Object.assign(s.tracks.find(t=>t.id===id),result.track);if(s.current?.id===id)s.current=result.track;renderPlayer();}closeDialog();renderLibrary();}catch(error){notice(error);}finally{submit.disabled=false;}
+    try{if(form.id==='xmPlaylistForm'){const result=await request('playlists'+(id?'/'+id:''),id?'PUT':'POST',{name:String(data.get('name')).trim(),track_ids:data.getAll('track').map(Number)});s.playlists=s.playlists.filter(p=>p.id!==result.playlist.id);s.playlists.unshift(result.playlist);}else{const result=await request('tracks/'+id,'PATCH',{title:String(data.get('title')).trim(),artist:String(data.get('artist')).trim(),album:String(data.get('album')).trim()});Object.assign(s.tracks.find(t=>t.id===id),result.track);if(s.current?.id===id)s.current=result.track;X.presentation?.invalidate?.(id);renderPlayer();}closeDialog();renderLibrary();}catch(error){notice(error);}finally{submit.disabled=false;}
   });
   $('xmSearch').addEventListener('input',()=>{s.query=$('xmSearch').value;s.limit=50;renderLibrary();});
   $('xmFile').addEventListener('change',async()=>{const files=[...$('xmFile').files];$('xmFile').value='';for(const file of files){if(s.upload)break;try{await upload(file);}catch(e){notice(e);break;}}});
@@ -621,7 +671,7 @@
   },5000);
   window.addEventListener('pagehide',()=>{if(s.device==='local'&&s.sessionOwned&&s.current&&!native()){s.state=audio.paused?'paused':'playing';publish();}});
   for(const id of ['logoutBtn','logoutAllBtn'])$(id)?.addEventListener('click',()=>{s.enabled=false;s.playGeneration++;s.sessionOwned=false;cancelBrowserStart?.();audio.pause();audio.removeAttribute('src');audio.load();if(native())nativeSend('stop');});
-  X.music={state:s,load,play,toggle,seek,chooseDevice,mediaUrl,seconds,base64,renderLibrary,setMediaSession};
+  X.music={state:s,localNames,load,play,toggle,seek,chooseDevice,mediaUrl,seconds,base64,renderLibrary,setMediaSession};
   renderLibrary();if(native())nativeSend('downloads');
   if(X.state?.boot&&document.getElementById('view-music')?.classList.contains('on')&&!s.loaded)load();
 })();

@@ -545,10 +545,18 @@ def build_router(settings, require_owner, public_origin):
                     raise
                 return {"ok": True, "track": track_json(track)}
 
+    @router.get("/api/mini/music/tracks/{track_id}/local-match")
+    async def local_match(track_id: int, response: Response, user=Depends(require_owner), session=Depends(get_session)):
+        # No digest in general library responses, public views or the agent
+        # catalog. Only a signed-in owner can compare a selected local file.
+        item = await find_track(session, track_id)
+        response.headers.update({"Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer"})
+        return {"ok": True, "size": item.size, "sha256": _trusted_track_sha256(item.sha256)}
+
     @router.patch("/api/mini/music/tracks/{track_id}")
     async def edit(track_id: int, payload: EditTrack, user=Depends(require_owner), session=Depends(get_session)):
         if {"title", "artist", "album"}.intersection(payload.model_fields_set):
-            from app.music_enrichment_api import lock_track_row
+            from app.music_enrichment_api import lock_track_row, owner_cover
             item = await lock_track_row(session, track_id)
         else:
             item = await find_track(session, track_id)
@@ -565,7 +573,8 @@ def build_router(settings, require_owner, public_origin):
                 session.add(cached)
             cached.dismissed = True
             cached.revision = (cached.revision or 0) + 1
-            cached.artwork_data = None
+            if not owner_cover(cached):
+                cached.artwork_data = None
         await session.commit()
         return {"ok": True, "track": track_json(item)}
 
@@ -809,7 +818,10 @@ def build_router(settings, require_owner, public_origin):
         query = (
             select(
                 MusicTrack,
-                MusicEnrichment.artwork_data.is_not(None) & MusicEnrichment.dismissed.is_(False),
+                MusicEnrichment.artwork_data.is_not(None) & (
+                    MusicEnrichment.dismissed.is_(False)
+                    | (MusicEnrichment.result["manual_artwork"]["source"].as_string() == "owner")
+                ),
             )
             .outerjoin(MusicEnrichment, MusicEnrichment.track_id == MusicTrack.id)
             .where(*filters)

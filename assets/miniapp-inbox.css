@@ -13,7 +13,8 @@
 #app .xi-downloads p{line-height:1.55}
 #app .xi-downloads strong{font-size:14px;padding-bottom:8px}
 body.xi-open { overflow:hidden!important }
-#personalInbox[hidden],#app .xi-entry[hidden],#personalInbox [hidden] {display:none!important}
+#archiveRoom button.xi-shortcut {display:block;text-align:left;color:#68b4ff;font-size:14px;min-height:40px}
+#personalInbox[hidden],#app .xi-shortcut[hidden],#app .xi-entry[hidden],#personalInbox [hidden] {display:none!important}
 #app .xi-entry {display:flex;align-items:center;gap:14px;width:100%;margin:12px 0 22px;padding:14px 18px;
  border:1px solid #ffffff16;border-radius:20px;text-align:left;background:#ffffff09;color:#f5f6fa;font:inherit;}
 #app .xi-entry [data-symbol] {color:#58adff;font-size:23px}
@@ -35,10 +36,15 @@ body.xi-open { overflow:hidden!important }
 #personalInbox button:focus-visible {outline:2px solid #65adff;outline-offset:-2px;border-radius:12px}
 #personalInbox .xi-bar {display:flex;align-items:center;justify-content:space-between;min-height:52px;padding:4px 21px}
 #personalInbox .xi-bar button {font-weight:600}
-#personalInbox .xi-inner {overflow:auto;overscroll-behavior:contain;flex:1;padding:0 20px max(26px,env(safe-area-inset-bottom))}
+#personalInbox .xi-inner {overflow:auto;overflow-anchor:none;overscroll-behavior:contain;flex:1;padding:0 20px max(26px,env(safe-area-inset-bottom))}
 #personalInbox .xi-nav {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));background:#29292f;border-radius:14px;
  margin:0 20px 12px;padding:3px;gap:4px}
-#personalInbox .xi-inner .xi-nav {margin:0 0 12px}
+#personalInbox .xi-inner .xi-filters {margin:0 0 12px;position:sticky;top:0;z-index:2;box-shadow:0 -8px 0 5px #111115}
+#personalInbox .xi-key {border-radius:16px;background:#1a293b;padding:15px 16px 3px;margin:12px 0 16px}
+#personalInbox .xi-key p {color:#ced9e7;font-size:14px;margin:6px 0 0}
+#personalInbox .xi-key button {font-weight:600}
+#personalInbox .xi-switch:disabled {opacity:.68}
+#personalInbox .xi-action:disabled {color:#9999a4}
 #personalInbox .xi-nav button {min-height:36px;font-size:14px;line-height:1.2;font-weight:600;text-align:center;padding:7px 4px;color:#b8bac5}
 #personalInbox .xi-nav [aria-pressed=true] {border-radius:11px;color:white;background:#4b4c53;box-shadow:0 2px 6px #0003}
 #personalInbox h2 {font-family:inherit;font-weight:700;font-size:clamp(25px,6.8vw,32px);line-height:1.12;letter-spacing:-.035em;margin:9px 0 18px}

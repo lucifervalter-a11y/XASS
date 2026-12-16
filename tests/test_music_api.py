@@ -99,6 +99,20 @@ class MusicApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()["path"]
 
+    async def test_local_recovery_check_is_owner_only_private_and_read_only(self):
+        track = await self.upload(name="Восстановлено с ПК.wav")
+        path = "/api/mini/music/tracks/" + str(track["id"])
+        self.assertNotIn("sha256", track)
+        for headers, code in (({},401), ({"x-test-owner":"guest"},403)):
+            result = await self.request("GET", path+"/local-match", headers=headers)
+            self.assertEqual(result.status_code,code)
+        check = await self.request("GET",path+"/local-match")
+        self.assertEqual(check.json(), {"ok":True, "size":len(self.audio),"sha256":hashlib.sha256(self.audio).hexdigest()})
+        self.assertIn("no-store",check.headers["cache-control"])
+        self.assertNotIn("Восстановлено",check.text)
+        self.assertEqual((await self.request("DELETE",path)).status_code,200)
+        self.assertEqual((await self.request("GET",path+"/local-match")).status_code,404)
+
     async def test_owner_auth_required_for_every_private_route_and_guest_denied(self):
         routes = [("GET", "/library"), ("POST", "/uploads"), ("PUT", "/uploads/" + "a" * 32),
                   ("POST", "/uploads/" + "a" * 32 + "/finish"), ("PATCH", "/tracks/1"),

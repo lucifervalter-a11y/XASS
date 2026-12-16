@@ -209,6 +209,31 @@ test('Owner opens inbox settings once. A verified guest only gets the private ar
   assert.deepEqual(secondary.views,[]);
 });
 
+test('Inbox clocks never replace pending buttons; completion, lock expiry and new deletions do',()=>{
+  const inboxSource=fs.readFileSync(path.join(root,'assets/miniapp-inbox.js'),'utf8');
+  const functions=inboxSource.slice(inboxSource.indexOf('  function viewSignature('),inboxSource.indexOf('  function field('));
+  const lag={},wait={};
+  const context=vm.createContext({root:{querySelector:s=>s==='.xi-lag'?lag:wait}});
+  vm.runInContext(functions,context);
+  const a={lag:5,request:{state:'queued',cooldown:60},last:{version:1}};
+  const b={lag:8,request:{state:'queued',cooldown:57},last:{version:1}};
+  const completed={...b,request:{state:'sent',cooldown:53}};
+  const ready={...completed,request:{state:'sent',cooldown:0}};
+  const key=context.viewSignature;
+  assert.equal(key(a),key(b));
+  assert.notEqual(key(b),key(completed));
+  assert.notEqual(key(completed),key(ready));
+  assert.notEqual(key(a),key({...a,last:{version:2}}));
+  context.refreshClocks(b);
+  assert.equal(lag.textContent,'8 с назад');
+  assert.equal(wait.textContent,'');
+  context.refreshClocks(completed);
+  assert.match(wait.textContent,/53 с/);
+  context.refreshClocks(ready);
+  assert.equal(wait.textContent,'');
+  assert.match(inboxSource,/else refreshClocks\(data\)/);
+});
+
 test('Telegram shortcuts open only once and do not hijack later refreshes', async () => {
   for (const [view, expected] of [['archive', ['tools']], ['music', ['music']], ['bad', []]]) {
     const {requests, views, load} = homeDevicesPage('?view='+view);
@@ -393,16 +418,16 @@ test('inline and external application scripts are syntactically valid', () => {
 test('shell cache includes the security-updated control client and current music assets', async () => {
   const h = workerHarness();
   await h.install();
-  assert.deepEqual(await h.caches.keys(), ['xass-shell-v22-pair-1']);
+  assert.deepEqual(await h.caches.keys(), ['xass-shell-v22-inbox-3']);
   const studio = ['archive.css','archive.js','studio.css','studio.js','inbox.css','inbox.js','pair.js','xaips.js','channel.js','transfer.js','link.js','screen.js','models.js','presentation.js'];
   for (const asset of studio) {
-    const version=/^(inbox|pair|studio|channel|link|xaips)\./.test(asset)?'0223':asset.startsWith('archive.')?'0221':'0220';
+    const version=asset.startsWith('inbox.')?'0225':asset==='presentation.js'?'0224':/^(pair|studio|channel|link|xaips)\./.test(asset)?'0223':asset.startsWith('archive.')?'0221':'0220';
     const url = '/assets/miniapp-' + asset + '?v=' + version;
     assert(pageSource.includes('"' + url + '"'), 'studio asset not linked: ' + asset);
     assert.equal(await (await h.caches.match(url)).text(), 'cached:' + url);
   }
   for (const extension of ['css', 'js']) {
-    const music = `/assets/miniapp-music.${extension}?v=${extension === 'js' ? '0220' : '0170'}`;
+    const music = `/assets/miniapp-music.${extension}?v=${extension === 'js' ? '0224' : '0170'}`;
     assert(pageSource.includes('"' + music + '"'), 'page must request the new music release');
     assert.equal(await (await h.caches.match(music)).text(), 'cached:' + music);
     const old = `/assets/miniapp-music.${extension}?v=0160`;

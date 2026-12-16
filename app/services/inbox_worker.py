@@ -91,6 +91,7 @@ class PersonalWorker:
         self.music = TelegramMusicIngest(settings, client, sessions, self.music_summary)
         self.syncing = True
         self.cache_task = None
+        self.request_task = None
         self.archived = self.notices = self.skipped = self.errors = 0
         self.changes_pending = False
         self.metrics = dict(created=0, edited=0, deleted=0, protected_skips=0, business_skips=0)
@@ -123,6 +124,7 @@ class PersonalWorker:
             self.syncing = False
         await self.music.start()
         self.cache_task = asyncio.create_task(self._collect())
+        self.request_task = asyncio.create_task(self._requests())
 
     async def seed(self):
         if self._initialized or self._seed_retry_at > time.monotonic():
@@ -169,21 +171,32 @@ class PersonalWorker:
 
     async def close(self):
         self._stop.set()
-        if self.cache_task:
-            self.cache_task.cancel()
-            await asyncio.gather(self.cache_task, return_exceptions=True)
+        workers = [job for job in (self.request_task, self.cache_task) if job]
+        for job in workers:
+            job.cancel()
+        await asyncio.gather(*workers, return_exceptions=True)
         await self.music.close()
+
+    async def _requests(self):
+        # Web checks have a 90-second deadline. A large media download or its
+        # retry timer cannot block them. Sends still use the same delivery lock.
+        while not self._stop.is_set():
+            delay = 2
+            try:
+                if await inbox_delivery.process_one(self):
+                    delay = 0.35
+            except Exception as exc:
+                self.errors += 1
+                LOG.warning("Private notification check failed (%s)", type(exc).__name__)
+            try:
+                await asyncio.wait_for(self._stop.wait(), timeout=delay)
+            except TimeoutError:
+                pass
 
     async def _collect(self):
         while not self._stop.is_set():
             self._media_ready.clear()
             wait = 4
-            try:
-                if await inbox_delivery.process_one(self):
-                    wait = 0.35
-            except Exception as exc:
-                self.errors += 1
-                LOG.warning("Private notification check failed (%s)", type(exc).__name__)
             try:
                 async with self.sessions() as session:
                     if await collect_one(session, self.settings, self.client):
@@ -282,7 +295,9 @@ class PersonalWorker:
             # Callback has no independent click date. Old panels are intentionally inert.
             self.skipped += 1
             if (cb and stamp and stamp <= self.started and not self.syncing and
-                    cb.get("data") in {"xi:settings", "xi:diagnostics", "xi:restore"} and
+                    cb.get("data") in {"xi:settings", "xi:diagnostics", "xi:restore", "xi:cards", "xi:digest",
+                                       "xi:sound", "xi:silent", "xi:mute", "xi:unmute", "xi:consent",
+                                       "xi:enable", "xi:pause"} and
                     self.backoff_until <= time.monotonic() and
                     await permitted(session, who, self.settings, view=True)):
                 session.add(seen)
@@ -595,6 +610,24 @@ class PersonalWorker:
                         func.min(Version.id), maintain_column_froms=True)))
                     if backlog:
                         pending = old
+                # A deferred edit or deletion (quiet hours, backoff) must not
+                # turn the next live card into a silent summary. Only advance
+                # the monotonic cursor over a contiguous prefix of one class.
+                # Compare receipt order too: edits can arrive out of order.
+                cutoff = now - 2 * SUMMARY_COOLDOWN
+                cards = ui.live_cards(prefs, self.owner)
+                split = False
+                if cards and not backlog:
+                    first_at = await session.scalar(pending.with_only_columns(
+                        Version.at, maintain_column_froms=True).order_by(Version.id).limit(1))
+                    if first_at is None:
+                        return
+                    boundary = await session.scalar(pending.where(
+                        Version.at >= cutoff if first_at < cutoff else Version.at < cutoff
+                    ).with_only_columns(func.min(Version.id), maintain_column_froms=True))
+                    if boundary is not None:
+                        pending = pending.where(Version.id < boundary)
+                        split = True
                 q = pending.subquery()
                 stats = (await session.execute(select(q.c.kind, func.count(), func.max(q.c.id),
                                                        func.min(q.c.at)).group_by(q.c.kind))).all()
@@ -602,8 +635,7 @@ class PersonalWorker:
                     return
                 totals = {row[0]:row[1] for row in stats}
                 last_pending = high = max(row[2] for row in stats)
-                quiet = backlog or min(row[3] for row in stats) < now - 2 * SUMMARY_COOLDOWN
-                cards = ui.live_cards(prefs, self.owner)
+                quiet = backlog or min(row[3] for row in stats) < cutoff
                 detail = cards and not quiet and sum(totals.values()) <= MAX_LIVE_CARDS
                 if not cards and not backlog and prefs.last_offer_at > now - SUMMARY_COOLDOWN:
                     return
@@ -665,7 +697,7 @@ class PersonalWorker:
                         self.metrics["refused_notices"] = self.metrics.get("refused_notices", 0) + 1
                         await session.commit()
                     return
-                if high == last_pending and not (backlog and not catchup):
+                if high == last_pending and not split and not (backlog and not catchup):
                     return
 
 
