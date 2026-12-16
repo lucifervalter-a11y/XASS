@@ -27,6 +27,7 @@ async def get_session() -> AsyncIterator[AsyncSession]:
 def register_models() -> None:
     """Keep live startup and offline recovery on the same metadata registry."""
     import app.models  # noqa: F401
+    import app.inbox_models  # noqa: F401
     import app.music_models  # noqa: F401
     import app.native_models  # noqa: F401
     import app.pwa_models  # noqa: F401
@@ -67,6 +68,23 @@ def _apply_runtime_migrations(connection) -> None:
     inspector = inspect(connection)
     datetime_type = "TIMESTAMP WITH TIME ZONE" if connection.dialect.name == "postgresql" else "DATETIME"
     tables = set(inspector.get_table_names())
+    if "inbox_versions" in tables:
+        if "notice_state" not in {row["name"] for row in inspector.get_columns("inbox_versions")}:
+            connection.execute(text("ALTER TABLE inbox_versions ADD COLUMN notice_state VARCHAR(16) NOT NULL DEFAULT ''"))
+    if "inbox_preferences" in tables:
+        prefs = {row["name"] for row in inspector.get_columns("inbox_preferences")}
+        if "notice_mode" not in prefs:
+            connection.execute(text("ALTER TABLE inbox_preferences ADD COLUMN notice_mode VARCHAR(12) NOT NULL DEFAULT 'auto'"))
+        if "notice_retry_at" not in prefs:
+            connection.execute(text("ALTER TABLE inbox_preferences ADD COLUMN notice_retry_at BIGINT NOT NULL DEFAULT 0"))
+        if "notice_format" not in prefs:
+            connection.execute(text("ALTER TABLE inbox_preferences ADD COLUMN notice_format VARCHAR(12) NOT NULL DEFAULT 'auto'"))
+        for field in ("link_requested_by", "link_nonce", "link_deadline", "linked_to"):
+            if field not in prefs:
+                connection.execute(text(f"ALTER TABLE inbox_preferences ADD COLUMN {field} BIGINT NOT NULL DEFAULT 0"))
+    if "inbox_messages" in tables:
+        if "peer_username" not in {row["name"] for row in inspector.get_columns("inbox_messages")}:
+            connection.execute(text("ALTER TABLE inbox_messages ADD COLUMN peer_username VARCHAR(32)"))
     if "message_logs" in tables:
         msg_columns = {item["name"] for item in inspector.get_columns("message_logs")}
         if "business_connection_id" not in msg_columns:
@@ -104,6 +122,8 @@ def _apply_runtime_migrations(connection) -> None:
             ))
     if "agent_pair_codes" in tables:
         pair_columns = {item["name"] for item in inspector.get_columns("agent_pair_codes")}
+        if "server_monitor" not in pair_columns:
+            connection.execute(text("ALTER TABLE agent_pair_codes ADD COLUMN server_monitor BOOLEAN NOT NULL DEFAULT FALSE"))
         if "owner_e2e_public_jwk" not in pair_columns:
             connection.execute(text("ALTER TABLE agent_pair_codes ADD COLUMN owner_e2e_public_jwk TEXT"))
     if "agent_credentials" in tables:

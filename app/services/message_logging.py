@@ -276,6 +276,10 @@ async def log_single_message(
     media_items = _extract_media_items(message)
 
     existing = await _get_message_log(session, chat_id=chat_id, telegram_message_id=message_id)
+    if existing is not None and existing.business_connection_id != business_connection_id:
+        # This legacy table cannot represent a collision across business owners.
+        # Never attach someone else's text or file to an existing row.
+        return
     if existing is None:
         existing = MessageLog(
             chat_id=chat_id,
@@ -303,13 +307,15 @@ async def log_single_message(
         existing.from_username = from_username
         existing.direction = direction
         existing.reply_to_message_id = reply_to
-        existing.raw_event = message
-        incoming_ts = edited_at or message_date
         if existing.deleted:
-            # Keep deleted state if we process stale create/edit updates that are older than delete timestamp.
-            if not (existing.deleted_at and incoming_ts and incoming_ts <= existing.deleted_at):
-                existing.deleted = False
-                existing.deleted_at = None
+            deleted_payload = (existing.raw_event or {}).get("_xass_delete", existing.raw_event or {})
+            existing.raw_event = merge_delete_event(message, deleted_payload)
+            if existing.tags == "delete_tombstone":
+                existing.tags = "business" if business_connection_id else None
+                existing.text_content = text_content
+                await _add_revision(session, existing.id, event_type, text_content)
+        else:
+            existing.raw_event = message
         if message_date:
             existing.message_date = message_date
         if edited_at:
@@ -367,11 +373,12 @@ async def _mark_deleted_message(
         return
 
     b_id = payload.get("business_connection_id")
-    if b_id and not getattr(message_log, "business_connection_id", None):
-        message_log.business_connection_id = b_id
+    if message_log.business_connection_id != b_id and payload.get("source") != "internal_delete_mark":
+        return
     was_deleted = bool(message_log.deleted)
     message_log.deleted = True
-    message_log.deleted_at = now
+    if not was_deleted:
+        message_log.deleted_at = now
     message_log.raw_event = merge_delete_event(message_log.raw_event, payload)
     if not was_deleted:
         await _add_revision(session, message_log.id, MessageEventType.DELETE, message_log.text_content)

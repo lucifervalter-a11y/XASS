@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, patch
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
+from app.services.integration_route import Route
 from app.bot_api import TelegramBotClient
 from app.config import Settings
 from app.db import Base
@@ -32,7 +33,7 @@ class TelegramTimeoutTests(unittest.IsolatedAsyncioTestCase):
                 return httpx.Response(200, content=b"fixture")
             return httpx.Response(200, json={"ok": True, "result": []})
 
-        self.bot = TelegramBotClient("fixture-token")
+        self.bot = TelegramBotClient("fixture-token", route=Route("https://127.0.0.1:1"))
         await self.bot.client.aclose()
         self.bot.client = httpx.AsyncClient(timeout=20, transport=httpx.MockTransport(respond))
 

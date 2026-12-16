@@ -5,6 +5,7 @@ WORKDIR /opt/xass
 COPY deploy/synology/requirements.txt ./
 RUN python -m pip install --no-cache-dir --only-binary=:all: -r requirements.txt
 COPY app ./app
+COPY deploy/migrate.py ./deploy/migrate.py
 COPY deploy/synology/intake.py ./deploy/synology/intake.py
 USER 65532:65532
 ENTRYPOINT ["python", "-I", "-B", "deploy/synology/intake.py"]

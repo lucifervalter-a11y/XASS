@@ -6,6 +6,7 @@ from pathlib import Path
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 import wave
 
 from deploy.synology import intake
@@ -46,6 +47,50 @@ def fixture(target, password):
 
 
 class SynologyIntakeTests(unittest.TestCase):
+    def test_explicit_activation_keeps_inner_guard_until_last_and_retries(self):
+        from deploy.migrate import activate
+        with tempfile.TemporaryDirectory() as work:
+            base = Path(work)
+            inbox = base / "inbox"
+            inbox.mkdir()
+            source = inbox / intake.FILENAME
+            password = secrets.token_urlsafe(36)
+            fixture(source, password)
+            output = base / "out"
+            output.mkdir(mode=0o700)
+            nested = inbox / "output"
+            nested.mkdir(mode=0o700)
+            with self.assertRaises(ValueError):
+                intake.check_target(nested, source)
+            intake.stage(source, output, password)
+            root = output / "staged"
+            outer, inner = root / ".migration-pending", root / "data/.migration-pending"
+            with self.assertRaises(ValueError):
+                activate(root, False)
+            body = inner.read_bytes()
+            inner.write_bytes(b"other operator lock")
+            with self.assertRaises(ValueError):
+                activate(root, True)
+            self.assertTrue(outer.exists())
+            self.assertTrue(inner.exists())
+            inner.write_bytes(body)
+            real = Path.unlink
+            def fail_at_last(path, *args, **kwargs):
+                if path == inner:
+                    raise OSError("simulated failure")
+                return real(path, *args, **kwargs)
+            with patch.object(Path, "unlink", fail_at_last), self.assertRaises(OSError):
+                activate(root, True)
+            self.assertFalse(outer.exists())
+            self.assertTrue(inner.exists())
+            with self.assertRaises(ValueError):
+                activate(root, False)
+            activate(root, True)
+            self.assertFalse(inner.exists())
+            self.assertFalse(outer.exists())
+            with self.assertRaises(ValueError):
+                activate(root, True)
+
     def test_password_envelope_tamper_misassociation_and_existing_key(self):
         with tempfile.TemporaryDirectory() as work:
             path = Path(work) / SIDECAR

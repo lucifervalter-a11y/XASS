@@ -23,7 +23,8 @@ class ReleaseCandidateIdentityTests(unittest.TestCase):
         self.assertNotIn('contents: write', workflow)
         self.assertNotIn('secrets.', workflow)
         self.assertNotIn('gh release create', workflow)
-        self.assertIn('codex/xass-release-0.21.5', workflow)
+        version = json.loads((ROOT / 'pc_client/version.json').read_text())['version']
+        self.assertIn('codex/xass-release-' + version, workflow)
 
 if __name__ == '__main__':
     unittest.main()

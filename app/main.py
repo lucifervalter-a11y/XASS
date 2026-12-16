@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field, HttpUrl
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bot_api import TelegramBotClient
+from app.services.integration_route import MESSAGES as ROUTE_MESSAGES, Route, RouteError
 from app.config import Settings, get_settings
 from app.db import SessionLocal, get_session, init_db
 from app.poller import PollStatus, telegram_polling_loop
@@ -31,6 +32,9 @@ from app.native_api import build_router as build_native_router, consume_native_p
 from app.native_dashboard_api import build_router as build_native_dashboard_router
 from app.music_storage_api import build_router as build_music_storage_router
 from app.hermes_api import build_router as build_hermes_router
+from app.continuity_api import build_router as build_continuity_router
+from app.continuity_api import Relay, build_pc_router
+from app.model_api import build_router as build_model_router
 from app.discord_interactions import build_router as build_discord_router
 from app.music_curation_api import build_router as build_music_curation_router
 from app.schemas import (
@@ -109,8 +113,9 @@ from app.services.conversation_avatar_cache import (
     missing_cache_is_fresh,
     store_cached_avatar,
 )
-from app.services.heartbeat import is_quiet_hours, list_sources, process_heartbeat
+from app.services.heartbeat import device_lists, is_quiet_hours, list_sources, process_heartbeat
 from app.services.miniapp import MiniAppUser, authenticate as miniapp_authenticate
+from app.services.worker_status import snapshot as worker_snapshot
 from app.services.message_logging import forwarded_from_label
 from app.services.pwa_auth import (
     COOKIE_NAME as PWA_COOKIE_NAME,
@@ -186,6 +191,7 @@ from app.services.projects_store import (
     move_sort,
     normalize_project,
     normalize_projects,
+    project_url,
     normalize_site_config,
     save_projects,
     save_site_config,
@@ -202,11 +208,27 @@ logger = logging.getLogger(__name__)
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
 
-APP_VERSION = "0.21.5"
+APP_VERSION = "0.22.0"
 
 settings = get_settings()
-bot_client = TelegramBotClient(settings.bot_token) if settings.bot_token else None
-poll_status = PollStatus()
+
+
+def _configured_telegram(config):
+    if not config.bot_token:
+        return None, None
+    try:
+        route = Route.load("telegram", {
+            "XASS_TELEGRAM_PROXY": config.xass_telegram_proxy,
+            "XASS_TELEGRAM_PROXY_AUTH_FILE": config.xass_telegram_proxy_auth_file,
+        })
+        return TelegramBotClient(config.bot_token, route=route), None
+    except RouteError as exc:
+        logger.error("Telegram: %s", exc)
+        return None, exc.code
+
+
+bot_client, telegram_route_problem = _configured_telegram(settings)
+poll_status = PollStatus(state=telegram_route_problem or "starting")
 update_handler = TelegramUpdateHandler(settings, bot_client)
 conversation_avatar_fetch_slots = asyncio.Semaphore(3)
 
@@ -352,6 +374,7 @@ class MiniDiagnosticActionPayload(BaseModel):
 
 
 class MiniAgentPairPayload(BaseModel):
+    server_monitor: bool = False
     server_url: str = Field(default="", max_length=512)
     source_name: str = Field(default="", max_length=128)
     e2e_public_jwk: dict[str, Any] | None = None
@@ -567,6 +590,10 @@ class MiniSiteProjectPayload(BaseModel):
     cover_src: str = Field(default="", max_length=1000)
 
 
+class ProjectRevision(BaseModel):
+    revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
 class MiniSiteConfigPayload(BaseModel):
     accent_color: str = Field(default="#376dff", min_length=7, max_length=7)
     widgets: list[str] = Field(default_factory=lambda: list(SITE_WIDGETS), max_length=6)
@@ -694,7 +721,7 @@ async def _update_miniapp_menu_button(public_url: str) -> None:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     global poll_status
-    poll_status = PollStatus()
+    poll_status = PollStatus(state=telegram_route_problem or "starting")
     if Path(".migration-pending").exists() or Path("data/.migration-pending").exists():
         raise RuntimeError("Migration is staged. Stop the source server, then run deploy/migrate.py activate")
     require_explicit_global_agent_key(settings.agent_api_key, enabled=bool(getattr(settings, "agent_api_key_enabled", False)))
@@ -776,7 +803,8 @@ async def mini_ping() -> dict[str, Any]:
 @app.head("/agent/pair/claim", status_code=204)
 async def status_agent_pair_support() -> Response:
     """Status clients check support before disclosing or consuming the owner's code."""
-    return Response(status_code=204, headers={"X-XASS-Status-Only": "1", "Cache-Control": "no-store"})
+    return Response(status_code=204, headers={"X-XASS-Status-Only": "1", "X-XASS-Server-Monitor": "1",
+                                               "Cache-Control": "no-store"})
 
 
 @app.post("/agent/pair/claim", response_model=AgentPairClaimResponse)
@@ -878,7 +906,7 @@ async def agent_heartbeat(
             raise HTTPException(status_code=403, detail="Use the device's paired key")
 
     if payload.agent_distribution == "status-only":
-        if not auth.status_only:
+        if not auth.status_only or auth.source_type != payload.source_type.value:
             raise HTTPException(status_code=403, detail="A paired custom device is required")
         try:
             status_payload = status_only_heartbeat(payload)
@@ -1404,7 +1432,7 @@ async def require_mini_user(
     x_telegram_init_data: str | None = Header(default=None),
 ) -> MiniAppUser:
     user = miniapp_authenticate(x_telegram_init_data or "", settings)
-    if user is None:
+    if user is None and not (getattr(settings, "telegram_mini_bot_id", 0) and x_telegram_init_data):
         user = pwa_authenticate_session(request.cookies.get(PWA_COOKIE_NAME, ""), settings)
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Telegram authentication")
@@ -1438,6 +1466,10 @@ app.include_router(build_native_router(settings, require_mini_owner))
 app.include_router(build_native_dashboard_router(settings, require_mini_owner))
 app.include_router(build_music_storage_router(settings, require_mini_owner, _require_pwa_action_proof))
 app.include_router(build_hermes_router(settings, require_mini_owner, _require_pwa_action_proof))
+continuity_relay = Relay()
+app.include_router(build_continuity_router(require_mini_owner, relay=continuity_relay))
+app.include_router(build_pc_router(settings, continuity_relay))
+app.include_router(build_model_router(settings, require_mini_owner, _require_pwa_action_proof))
 app.include_router(build_discord_router(settings, SessionLocal))
 app.include_router(build_music_curation_router(settings, require_mini_owner))
 
@@ -1483,6 +1515,7 @@ async def pwa_config(request: Request) -> dict[str, Any]:
     return {
         "ok": True,
         "authenticated": bool(session_user),
+        "mini_app_signed_login": bool(getattr(settings, "telegram_mini_bot_id", 0)),
         "bot_username": bot_username,
         "login_ready": login_ready,
         "domain": public_host,
@@ -2019,13 +2052,21 @@ async def mini_diagnostics(
         logger.warning("Diagnostics database check failed: %s", type(exc).__name__)
     config = await get_or_create_app_config(session, settings)
     public_site = await _public_site_status((settings.profile_public_url or config.service_base_url or "").strip())
-    sources = await list_sources(session)
-    archive = await archive_summary(session)
+    sources, _ = await device_lists(session, settings)
+    worker = worker_snapshot(settings.telegram_worker_status) if settings.telegram_worker_status else None
+    if settings.telegram_mini_bot_id:
+        from app.services.owner_archive import summary
+        archive = await summary(session, settings.owner_user_id)
+    else:
+        archive = await archive_summary(session)
     update_status = await asyncio.to_thread(get_update_status, settings, include_release_notes=False)
     config_issues: list[str] = []
     if not settings.owner_user_id:
         config_issues.append("OWNER_USER_ID не настроен")
-    if not settings.bot_token:
+    if worker:
+        if not worker["available"]:
+            config_issues.append("Нет связи с отдельной службой Telegram")
+    elif not settings.bot_token:
         config_issues.append("BOT_TOKEN не настроен")
     elif not settings.use_polling and not _webhook_configured():
         config_issues.append("Вебхук отключён: проверьте путь и секрет Telegram")
@@ -2052,16 +2093,16 @@ async def mini_diagnostics(
         "connection": public_site,
         "database": {"available": database_ok, "status": "online" if database_ok else "error"},
         "telegram": {
-            "mode": "polling" if settings.use_polling else "webhook",
-            "configured": bool(settings.bot_token),
-            "polling": poll_status.snapshot(settings.polling_request_timeout_sec) if settings.use_polling else None,
+            "mode": "polling" if settings.use_polling or worker else "webhook",
+            "configured": bool(settings.bot_token or worker),
+            "polling": worker or (poll_status.snapshot(settings.polling_request_timeout_sec) if settings.use_polling else None),
             "webhook_ready": _webhook_configured(),
             "webhook_path_configured": bool(settings.telegram_webhook_path and "change-me" not in settings.telegram_webhook_path),
         },
         "background_tasks": {
             "offline_monitor": "enabled",
             "weather_sync": "enabled",
-            "telegram_updates": "polling" if settings.use_polling else "webhook",
+            "telegram_updates": "polling" if settings.use_polling or worker else "webhook",
         },
         "archive": {**archive, "online_targets": sum(source_is_online(item, config.heartbeat_timeout_minutes) for item in sources)},
         "updates": {
@@ -2179,10 +2220,14 @@ async def mini_bootstrap(
 ) -> dict[str, Any]:
     config = await get_or_create_app_config(session, settings)
     profile = load_profile(Path(settings.profile_json_path))
-    sources = await list_sources(session)
+    sources, history = await device_lists(session, settings, include_history=user.is_owner)
     latest_commands = await latest_agent_commands(session, [item.source_name for item in sources])
     archive_targets = await archive_target_map(session)
-    archive = await archive_summary(session)
+    if settings.telegram_mini_bot_id:
+        from app.services.owner_archive import summary
+        archive = await summary(session, user.user_id)
+    else:
+        archive = await archive_summary(session)
     passkeys = await passkey_list_credentials(session, user.user_id) if user.is_owner else []
     admin_actions = await list_recent_admin_actions(session, 30) if user.is_owner else []
     metrics, services = await asyncio.gather(
@@ -2194,6 +2239,11 @@ async def mini_bootstrap(
     latest_agent_version = str(windows_installer.get("version") or "0.0.0")
     public_site = await _public_site_status((settings.profile_public_url or config.service_base_url or "").strip())
     source_rows: list[dict[str, Any]] = []
+    historical_sources = [
+        dict(source_name=item.source_name, source_type=item.source_type,
+             last_seen_at=item.last_seen_at.isoformat() if item.last_seen_at else None)
+        for item in history
+    ]
     for item in sources:
         last_payload = item.last_payload if isinstance(item.last_payload, dict) else {}
         is_online = source_is_online(item, config.heartbeat_timeout_minutes)
@@ -2232,16 +2282,21 @@ async def mini_bootstrap(
             }
         )
 
+    telegram_state = poll_status.snapshot(settings.polling_request_timeout_sec)["state"] if settings.use_polling else None
+    telegram_issue = telegram_route_problem or (telegram_state if telegram_state in ROUTE_MESSAGES else None)
     system_status = {
         "backend": {"status": "online", "available": True, "version": APP_VERSION},
         "database": {"status": "online", "available": True},
         "telegram_bot": {
-            "status": "online" if bot_client is not None else "not_configured",
-            "available": bot_client is not None,
+            "status": telegram_issue or ("online" if bot_client is not None else "not_configured"),
+            "available": bot_client is not None and not telegram_issue,
+            **({"message": ROUTE_MESSAGES[telegram_issue]} if telegram_issue else {}),
         },
         "public_site": public_site,
         "interface": {"status": "online", "available": True, "version": APP_VERSION},
     }
+    if settings.telegram_worker_status:
+        system_status["telegram_bot"] = worker_snapshot(settings.telegram_worker_status)
     review_groups = (
         await notification_review_groups(session, source_names=[row["source_name"] for row in source_rows])
         if user.is_owner else []
@@ -2276,6 +2331,7 @@ async def mini_bootstrap(
             "service_base_url": config.service_base_url or "",
         },
         "sources": source_rows,
+        "historical_sources": historical_sources,
         "metrics": metrics,
         "services": services,
         "system_status": system_status,
@@ -2347,6 +2403,7 @@ async def mini_site(
         "profile": _mini_public_profile(profile),
         "projects": projects,
         "site_config": load_site_config(Path(settings.site_config_json_path)),
+        "publication_available": user.is_owner and hasattr(app.state, "projects_publication"),
         "public_url": (settings.profile_public_url or "").strip(),
         "can_edit": user.is_owner,
     }
@@ -2466,6 +2523,34 @@ async def mini_site_avatar_upload(
     return {"ok": True, "avatar_url": avatar_url, "profile": _mini_public_profile(saved), "changed_fields": changed}
 
 
+@app.get("/api/mini/site/projects/preview")
+async def mini_project_preview(user: MiniAppUser = Depends(require_mini_owner)):
+    publication = getattr(app.state, "projects_publication", None)
+    if not publication:
+        raise HTTPException(404, "Предпросмотр недоступен на этом сервере.")
+    try:
+        async with publication.lock:
+            return await asyncio.to_thread(publication.preview)
+    except (ValueError, KeyError, TypeError, OSError):
+        raise HTTPException(422, "Проверьте проекты. Нужны HTTPS-ссылки без параметров и обложки из галереи.") from None
+
+
+@app.post("/api/mini/site/projects/publish")
+async def mini_project_publish(payload: ProjectRevision, user: MiniAppUser = Depends(require_mini_owner),
+        session: AsyncSession = Depends(get_session), x_telegram_init_data: str | None = Header(default=None),
+        x_xass_action_proof: str | None = Header(default=None)):
+    publication = getattr(app.state, "projects_publication", None)
+    if not publication:
+        raise HTTPException(404, "Публикация недоступна на этом сервере.")
+    await _require_pwa_action_proof(session=session, user=user, telegram_init_data=x_telegram_init_data or "",
+        action_proof=x_xass_action_proof or "", purpose="projects:publish", binding=payload.model_dump())
+    try:
+        async with publication.lock:
+            return await asyncio.to_thread(publication.publish, payload.revision)
+    except (ValueError, KeyError, TypeError, OSError):
+        raise HTTPException(409, "Не опубликовано. Проверьте проект и откройте предпросмотр заново.") from None
+
+
 @app.post("/api/mini/site/projects")
 async def mini_site_project_save(
     payload: MiniSiteProjectPayload,
@@ -2473,10 +2558,18 @@ async def mini_site_project_save(
 ) -> dict[str, Any]:
     if not payload.title.strip():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Название проекта обязательно")
+    try:
+        link = project_url(payload.url)
+    except ValueError:
+        raise HTTPException(422, "Проверьте ссылку проекта. Пример: https://waevue.cfd") from None
+    if payload.year_to < payload.year_from:
+        raise HTTPException(422, "Год окончания раньше начала. Исправьте годы проекта.")
     projects_path = Path(settings.projects_json_path)
     projects = load_projects(projects_path)
     project_id = payload.id.strip()
     existing_ids = {str(item.get("id") or "") for item in projects}
+    if project_id and project_id not in existing_ids:
+        raise HTTPException(409, "Список проектов изменился. Откройте его заново.")
     if not project_id:
         project_id = create_project_id(payload.title, existing_ids)
     project = normalize_project(
@@ -2485,7 +2578,7 @@ async def mini_site_project_save(
             "title": payload.title,
             "subtitle": payload.subtitle,
             "description": payload.description,
-            "url": payload.url,
+            "url": link,
             "status": payload.status,
             "years": {"from": payload.year_from, "to": payload.year_to},
             "tags": payload.tags,
@@ -2564,6 +2657,18 @@ async def mini_site_project_cover_upload(
     if extension is None:
         raise HTTPException(status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, detail="Поддерживаются JPG, PNG и WebP")
 
+    if getattr(settings, "telegram_mini_bot_id", 0):
+        from app.services.public_projects import cleaned_cover
+        try:
+            body = await asyncio.to_thread(cleaned_cover, body)
+        except (ValueError, OSError):
+            raise HTTPException(415, "Нужна статичная обложка до 24 Мп в формате JPEG, PNG или WebP.") from None
+        extension = "jpg"
+        # A concurrent edit or removal during the upload must not be overwritten.
+        projects = load_projects(projects_path)
+        project = next((p for p in projects if p.get("id") == project_id), None)
+        if project is None:
+            raise HTTPException(409, "Проект больше не существует.")
     covers_dir = Path(settings.projects_assets_dir)
     covers_dir.mkdir(parents=True, exist_ok=True)
     file_name = f"{project_id}-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}-{uuid4().hex[:8]}.{extension}"
@@ -2627,6 +2732,25 @@ async def mini_site_project_delete(
     return {"ok": True, "projects": saved}
 
 
+@app.get("/api/mini/agents/monitor/{file}")
+async def monitor_file(file: str, user: MiniAppUser = Depends(require_mini_owner)):
+    import pkgutil
+    if file not in {"xass_monitor.py", "README.md", "xass-monitor.service"}:
+        raise HTTPException(404, "Файл не найден.")
+    try:
+        if ".zip" in __file__:
+            data = pkgutil.get_data("app", "monitor/" + file)
+        else:
+            data = (Path(__file__).resolve().parents[1] / "status_agents" / "server" / file).read_bytes()
+    except OSError:
+        data = None
+    if not data:
+        raise HTTPException(404, "Установите сервер XASS с пакетом мониторинга.")
+    return Response(data, media_type="application/octet-stream", headers={
+        "Content-Disposition": f'attachment; filename="{file}"', "Cache-Control":"private, no-store",
+        "X-Content-Type-Options":"nosniff"})
+
+
 @app.post("/api/mini/agents/pair-code")
 async def mini_agent_pair_code(
     request: Request,
@@ -2634,13 +2758,15 @@ async def mini_agent_pair_code(
     user: MiniAppUser = Depends(require_mini_owner),
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
+    monitor = bool(payload and payload.server_monitor)
     try:
         result = await issue_pair_code(
             session,
             actor_user_id=user.user_id,
             ttl_minutes=settings.agent_pair_code_ttl_minutes,
-            code_length=settings.agent_pair_code_length,
-            owner_e2e_public_jwk=payload.e2e_public_jwk if payload else None,
+            code_length=max(12, settings.agent_pair_code_length) if monitor else settings.agent_pair_code_length,
+            owner_e2e_public_jwk=payload.e2e_public_jwk if payload and not monitor else None,
+            server_monitor=monitor,
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
@@ -2685,6 +2811,9 @@ async def mini_agent_pair_code(
     )
     if server_url is None:
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Public server URL is not configured")
+    if monitor:
+        return {"ok": True, "code": result.code, "expires_at": result.expires_at.isoformat(),
+                "ttl_minutes": result.ttl_minutes, "server_url": server_url, "server_monitor": True}
     connection = build_connection_profile(
         server_url=server_url,
         pair_code=result.code,
@@ -3389,6 +3518,10 @@ async def mini_logs(
     limit: int = 30,
 ) -> dict[str, Any]:
     bounded = max(1, min(int(limit), 100))
+    if settings.telegram_mini_bot_id:
+        from app.services.owner_archive import thread
+        page = await thread(session, user.user_id, limit=bounded)
+        return {"ok": True, "logs": list(reversed(page["messages"]))}
     rows = list(await session.scalars(select(MessageLog).order_by(MessageLog.id.desc()).limit(bounded)))
     logs = [
         {
@@ -3407,11 +3540,81 @@ async def mini_logs(
     return {"ok": True, "logs": logs}
 
 
+@app.get("/api/mini/server/overview")
+async def mini_server_overview(
+    user: MiniAppUser = Depends(require_mini_owner),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    if not settings.telegram_mini_bot_id or not user.is_owner:
+        raise HTTPException(403, "Требуется вход владельца на Synology")
+    from app.inbox_models import InboxPreferences
+    from app.models import BusinessConnection
+    from app.services.inbox_links import linked_ids
+    from app.services.inbox_ui import live_cards, sound_enabled
+    from app.services.owner_archive import summary
+    me = user.user_id
+    prefs = await session.get(InboxPreferences, me)
+    cfg = await session.get(AppConfig, 1)
+    connected = await session.scalar(select(func.count()).select_from(BusinessConnection).where(
+        BusinessConnection.user_id == me, BusinessConnection.user_chat_id == me,
+        BusinessConnection.is_enabled.is_(True)))
+    worker = worker_snapshot(settings.telegram_worker_status, detailed=True)
+    links = sorted(await session.scalars(linked_ids(me)))
+    return {
+        "ok": True, "version": APP_VERSION, "worker": worker, "linked": links,
+        "archive": await summary(session, me),
+        "personal": {
+            "connected": bool(connected),
+            "saving": bool(connected and cfg and prefs and prefs.enabled and not prefs.erasure_requested_at
+                           and cfg.save_mode in (SaveMode.SAVE_BASIC, SaveMode.SAVE_PRIVATE_ONLY, SaveMode.SAVE_FULL)),
+            "notify": bool(prefs and prefs.digests), "cards": bool(prefs and live_cards(prefs, me)),
+            "sound": bool(prefs and sound_enabled(prefs, me)),
+            "quiet": bool(cfg and is_quiet_hours(cfg, settings)),
+        },
+        "integrations": {
+            "discord": "http_only" if settings.discord_public_key else "not_configured",
+            "hermes": "configured" if settings.xass_hermes_chat_enabled else "disabled",
+        },
+    }
+
+
+@app.get("/api/mini/archive/links")
+async def mini_archive_links(
+    user: MiniAppUser = Depends(require_mini_owner),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    if not settings.telegram_mini_bot_id or not user.is_owner:
+        raise HTTPException(403, "Требуется вход владельца на Synology")
+    from app.services.inbox_links import linked_ids
+    return {"ok": True, "linked": sorted(await session.scalars(linked_ids(user.user_id)))}
+
+
+@app.get("/api/mini/archive/changes")
+async def mini_archive_changes(
+    user: MiniAppUser = Depends(require_mini_owner),
+    session: AsyncSession = Depends(get_session),
+    kind: str = "delete",
+    account: int = 0,
+    limit: int = 80,
+    before: int = 0,
+) -> dict[str, Any]:
+    if not settings.telegram_mini_bot_id or not user.is_owner:
+        raise HTTPException(403, "Требуется вход владельца на Synology")
+    if kind not in {"delete", "edit"} or not 0 <= before < 2**53 or not -1 <= account < 2**53:
+        raise HTTPException(422, "Проверьте фильтр и позицию в архиве")
+    from app.services.owner_archive import thread
+    return await thread(session, user.user_id, limit=limit, before=before, feed=True, scope=account,
+                        deleted_only=kind == "delete", edited_only=kind == "edit")
+
+
 @app.get("/api/mini/conversations")
 async def mini_conversations(
     user: MiniAppUser = Depends(require_mini_user),
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
+    if settings.telegram_mini_bot_id:
+        from app.services.owner_archive import conversations
+        return await conversations(session, user.user_id)
     summary_rows = (
         await session.execute(
             select(
@@ -3477,6 +3680,11 @@ async def mini_conversation_pin(
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
     existing = await session.scalar(select(PinnedConversation).where(PinnedConversation.chat_id == chat_id))
+    if settings.telegram_mini_bot_id:
+        from app.services.owner_archive import thread
+        if (not user.is_owner or (existing and existing.pinned_by_user_id != user.user_id)
+                or not (await thread(session, user.user_id, chat_id, limit=1))["messages"]):
+            raise HTTPException(404, "Диалог недоступен")
     if payload.pinned and existing is None:
         session.add(PinnedConversation(chat_id=chat_id, pinned_by_user_id=user.user_id))
     elif not payload.pinned and existing is not None:
@@ -3584,6 +3792,10 @@ async def mini_conversation_messages(
     edited_only: bool = False,
     media_only: bool = False,
 ) -> dict[str, Any]:
+    if settings.telegram_mini_bot_id:
+        from app.services.owner_archive import thread
+        return await thread(session, user.user_id, chat_id, limit=limit, before=before,
+                            deleted_only=deleted_only, edited_only=edited_only, media_only=media_only)
     query = select(MessageLog).where(MessageLog.chat_id == chat_id)
     if before > 0:
         query = query.where(MessageLog.id < before)
@@ -3670,6 +3882,9 @@ async def mini_conversation_media(
     user: MiniAppUser = Depends(require_mini_user),
     session: AsyncSession = Depends(get_session),
 ) -> StreamingResponse:
+    if settings.telegram_mini_bot_id:
+        from app.services.owner_archive import attachment
+        return await attachment(session, user.user_id, asset_id, settings.media_root)
     asset = await session.get(MediaAsset, asset_id)
     if asset is None or not asset.archive_allowed:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Media is not enabled in the current save mode")
@@ -4026,6 +4241,8 @@ async def mini_update_status(
     return {
         "ok": True,
         "branch": upd.branch,
+        "managed_by": "Synology Container Manager" if settings.telegram_mini_bot_id else "",
+        "version": APP_VERSION,
         "has_updates": upd.has_updates,
         "current": _commit_dict(upd.current),
         "remote": _commit_dict(upd.remote),
@@ -4126,7 +4343,7 @@ async def server_metrics() -> dict[str, Any]:
 
 @app.get("/heartbeat/sources", dependencies=[Depends(require_setup_api_key)])
 async def heartbeat_sources(session: AsyncSession = Depends(get_session)) -> list[dict[str, Any]]:
-    sources = await list_sources(session)
+    sources, _ = await device_lists(session, settings)
     return [
         {
             "source_name": item.source_name,

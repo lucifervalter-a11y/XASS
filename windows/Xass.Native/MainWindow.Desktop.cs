@@ -93,7 +93,7 @@ public sealed partial class MainWindow
     private void InitializeDesktop()
     {
         InitializeDesktopPaths();
-        BuildConnectionPanel(); BuildComputerPanels(); BuildFilesPanel(); BuildArchivePanel(); BuildJournalPanel(); BuildUpdatesPanel(); BuildSettingsPanel();
+        BuildConnectionPanel(); BuildComputerPanels(); BuildExchangePanel(); BuildFilesPanel(); BuildArchivePanel(); BuildJournalPanel(); BuildUpdatesPanel(); BuildSettingsPanel();
         Notice.Title = "XASS · нативный Windows-клиент";
         Notice.Message = "Привяжите компьютер или импортируйте файл подключения. Приложение управляет агентом, музыкой и локальными данными.";
         var commands = AddDesktopPage("commands", "Команды", Symbol.More);
@@ -222,6 +222,7 @@ public sealed partial class MainWindow
     { Navigation.SelectedItem = Navigation.MenuItems.OfType<NavigationViewItem>().FirstOrDefault(item => item.Tag?.ToString() == tag); }
     private async void OnDesktopNavigated(string page)
     {
+        if (page != "exchange") EndExchange();
         desktopPage = page;
         foreach (var pair in desktopPages) pair.Value.Visibility = pair.Key == page ? Visibility.Visible : Visibility.Collapsed;
         if (!desktopReady) return;
@@ -363,9 +364,18 @@ public sealed partial class MainWindow
     private void BuildComputerPanels()
     {
         var overview = (StackPanel)OverviewPage.Content;
-        overview.Children.Insert(1, DStack(desktopGreeting, desktopSummary, desktopMetrics,
-            DActions(DButton("Mini App", OpenDesktopMiniAppAsync), DButton("Проверить связь", CheckDesktopHealthAsync),
-                     DButton("Команды", () => { SelectDesktopPage("commands"); return Task.CompletedTask; })), desktopEvents));
+        overview.Spacing = 14;
+        desktopGreeting.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+        overview.Children.Insert(0, desktopGreeting);
+        overview.Children.Insert(2, DActions(
+            StudioShortcut("Файлы", "files"), StudioShortcut("Архив", "archive"),
+            DButton("Модели ИИ ↗", () => StudioWebAsync("models")),
+            DButton("Показ экрана ↗", () => StudioWebAsync("link")),
+            StudioShortcut("Обновления", "updates")));
+        overview.Children.Add(StudioCard(DStack(DLabel("Система", 21), desktopSummary, desktopMetrics,
+            DActions(DButton("Открыть XASS в браузере", OpenDesktopMiniAppAsync), DButton("Проверить связь", CheckDesktopHealthAsync),
+                     StudioShortcut("Команды", "commands")))));
+        overview.Children.Add(StudioCard(desktopEvents));
         foreach (var label in overview.Children.OfType<TextBlock>()) if (label.Text.Contains("пока остаются")) label.Visibility = Visibility.Collapsed;
         var device = (StackPanel)((Border)DevicePage.Content).Child;
         device.Children.Add(processStatus); device.Children.Add(DButton("Обновить показатели и процессы", LoadDesktopProcessesAsync));
@@ -385,7 +395,11 @@ public sealed partial class MainWindow
         { Notice.IsOpen = true; Notice.Severity = InfoBarSeverity.Warning; Notice.Title = "Прежний агент XASS"; Notice.Message = DValue(result, "compatibility_notice"); }
         string greeting = DateTime.Now.Hour < 6 ? "Доброй ночи" : DateTime.Now.Hour < 12 ? "Доброе утро" : DateTime.Now.Hour < 18 ? "Добрый день" : "Добрый вечер";
         desktopGreeting.Text = greeting + (string.IsNullOrWhiteSpace(DValue(result, "owner_name")) ? "!" : ", " + DValue(result, "owner_name") + "!"); desktopGreeting.FontSize = 24;
-        desktopSummary.Text = $"{DValue(result, "server")}\nPID: {DValue(result, "pid")} · последний ответ: {DValue(result, "age", "нет")} с · задержка: {DValue(result, "latency_ms")} мс · агент: {DValue(result, "version")}\n{DValue(result, "detail")}";
+        string latency = DValue(result, "latency_ms"), age = DValue(result, "age");
+        desktopSummary.Text = string.Join("   ·   ", new[] { DValue(result, "server"),
+            age.Length > 0 ? $"Ответ {age} с назад" : "Нет ответа",
+            latency.Length > 0 ? $"Задержка {latency} мс" : "", "Агент " + DValue(result, "version", "—") }
+            .Where(s => s.Length > 0)) + "\n" + DValue(result, "detail");
         if (desktopPage is "overview" or "device")
         {
             var m = await DesktopRequestAsync("desktop_metrics");

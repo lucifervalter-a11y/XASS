@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=XASS Studio
+Comment=Музыка и состояние компьютера
+Exec=/usr/bin/xass-studio
+Icon=site.redvps.XassStudio
+Terminal=false
+Categories=Utility;AudioVideo;Player;
+StartupNotify=true

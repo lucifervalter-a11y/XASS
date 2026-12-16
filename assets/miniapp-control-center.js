@@ -5,6 +5,49 @@
   if (!X) return;
 
   const $ = id => document.getElementById(id);
+  if ($('monitorPanel')) {
+    let expire;
+    function hideMonitor() {
+      clearTimeout(expire);
+      $('monitorCode').textContent = '';
+      $('monitorCode').hidden = true;
+    }
+    const owner = location.origin;
+    $('monitorCommand').textContent = 'python3 -I xass_monitor.py pair --name MyServer --server ' + owner;
+    $('monitorPair').onclick = async function () {
+      hideMonitor();
+      this.disabled = true;
+      try {
+        if (X.demo) throw Error('Код доступен только в личном XASS.');
+        const r = await X.api('agents/pair-code', {method:'POST', body:{server_url:owner,server_monitor:true}});
+        if (!r.data?.server_monitor || !r.data.code) throw Error('Для серверных кодов обновите backend до версии 0.22.');
+        $('pairPanel').style.display = 'none';
+        $('monitorCode').textContent = r.data.code + ' · ' + r.data.ttl_minutes + ' мин';
+        $('monitorCode').hidden = false;
+        expire=setTimeout(hideMonitor, 60000 * Number(r.data.ttl_minutes));
+      } catch (e) { X.toast(e.message); }
+      finally { this.disabled=false; }
+    };
+    $('pairBtn').addEventListener('click',hideMonitor);
+    document.addEventListener('xass:logout',hideMonitor);
+    addEventListener('pagehide',hideMonitor);
+    async function download(file) {
+      try {
+        const res = await fetch('/proxy.php?_binary=1&_p='+encodeURIComponent('/api/mini/agents/monitor/'+file),
+          {headers:X.initData?{'X-Telegram-Init-Data':X.initData}:{},credentials:'include',cache:'no-store'});
+        if(!res.ok || Number(res.headers.get('X-XASS-Status')||res.status)!==200 ||
+          !res.headers.get('Content-Type')?.startsWith('application/octet-stream')) throw Error();
+        const link=document.createElement('a');
+        link.download=file;
+        link.href=URL.createObjectURL(await res.blob());
+        document.body.append(link);link.click();link.remove();
+        setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+      } catch { X.toast('Не удалось скачать файл сервера. Проверьте авторизацию и версию XASS.'); }
+    }
+    $('monitorScript').onclick=()=>download('xass_monitor.py');
+    $('monitorHelp').onclick=()=>download('README.md');
+    $('monitorUnit').onclick=()=>download('xass-monitor.service');
+  }
   const esc = X.esc;
   const ROOTS = {
     desktop: 'Рабочий стол',
@@ -161,9 +204,11 @@
   }
   function compactAgentHtml(item) {
     const state = agentState(item);
-    const platform = item.last_payload?.platform || item.source_type || 'Устройство';
+    const monitor = item.last_payload?.agent_distribution === 'status-only';
+    const platform = monitor ? item.source_type==='SERVER_AGENT'?'Сервер Linux':item.last_payload.tags?.[0]||'Устройство'
+      : item.last_payload?.platform || item.source_type || 'Устройство';
     return '<button class="cc-agent-row" data-cc-agent="' + esc(item.source_name) + '">' + agentIcon() +
-      '<span><span class="cc-agent-name">' + esc(item.source_name) + '</span><span class="cc-agent-meta">' + esc(platform) + ' · v' + esc(item.agent_version || '0.0.0') + ' · ' + esc(X.age(item.last_seen_at)) + '</span></span>' +
+      '<span><span class="cc-agent-name">' + esc(item.source_name) + '</span><span class="cc-agent-meta">' + esc(platform) + (monitor ? ' · мониторинг' : ' · v' + esc(item.agent_version || '0.0.0')) + ' · ' + esc(X.age(item.last_seen_at)) + '</span></span>' +
       '<span class="cc-agent-side"><span class="cc-agent-state ' + state[0] + '">' + state[1] + '</span><span class="cc-chevron">›</span></span></button>';
   }
 
@@ -179,6 +224,14 @@
 
   function renderCompactAgents() {
     const home = $('homeDevices');
+    const old = X.state.boot?.historical_sources || [];
+    if ($('historicalPanel')) {
+      $('historicalPanel').hidden = !old.length;
+      $('historicalCount').textContent = '(' + old.length + ')';
+      $('historicalList').innerHTML = old.map(row => '<div class="row"><strong>' + esc(row.source_name) +
+        '</strong><span class="row-sub">' + (row.source_type === 'SERVER_AGENT' ? 'Сервер' : 'Устройство') +
+        ' · ' + esc(row.last_seen_at ? new Date(row.last_seen_at).toLocaleDateString('ru') : 'нет даты') + '</span></div>').join('');
+    }
     const all = $('deviceList');
     if (home) { const sources = X.state.boot?.sources || []; home.innerHTML = sources.length ? '<div class="cc-agent-list">' + sources.slice(0, 3).map(compactAgentHtml).join('') + '</div>' : '<div class="cc-empty">Подключите первый ПК: Инструменты → Агенты → Подключить ПК.</div>'; }
     if (all) {
@@ -189,6 +242,16 @@
 
   function serviceHealth(key, label, value) {
     const status = String(value?.status || '').toLowerCase();
+    if (key === 'telegram_bot') {
+      const routes = {
+        route_missing: 'Не задан прокси', route_invalid: 'Проверьте настройки прокси',
+        route_auth: 'Проверьте вход на прокси', route_denied: 'Прокси отклонил CONNECT',
+        route_tls: 'Ошибка TLS', route_unavailable: 'Нет связи через прокси',
+        byedpi_offline: 'Не отвечает ByeDPI', byedpi_upstream: 'ByeDPI не видит Telegram',
+        mihomo_offline: 'Не отвечает VPN XASS', mihomo_upstream: 'Через VPN XASS нет связи с сервисом',
+      };
+      if (Object.hasOwn(routes, status)) return {key, label, tone: 'error', text: routes[status]};
+    }
     const unknown = !value || ['unknown', 'not_checked', 'checking', 'unchecked'].includes(status) ||
       (status === 'not_configured' && value.available !== false);
     const tone = !unknown && value.available === true ? 'ok' : !unknown && value.available === false ? 'error' : 'unknown';
@@ -248,7 +311,9 @@
     const ringText = summary.complete ? summary.percent + '%' : summary.checked ? summary.checked + '/' + summary.total : '—';
     const copy = summary.complete ? 'Работают ' + summary.healthy + ' из ' + summary.total + ' сервисов' : 'Проверено ' + summary.checked + ' из ' + summary.total + ' сервисов';
     const tone = summary.active ? 'warn' : !summary.complete ? 'unknown' : summary.review ? 'info' : 'ok';
-    const attentionText = summary.active ? 'Текущие проблемы: ' + summary.active : !summary.complete ? 'Проверка не завершена' : summary.review ? 'Есть события к проверке' : 'Активных проблем нет';
+    const firstReason = summary.issues[0]?.reason;
+    const cause = firstReason && Object.hasOwn(REASONS, firstReason) ? ' · ' + esc(REASONS[firstReason]) : '';
+    const attentionText = summary.active ? 'Текущие проблемы: ' + summary.active + cause : !summary.complete ? 'Проверка не завершена' : summary.review ? 'Есть события к проверке' : 'Активных проблем нет';
     const notes = summary.services.filter(item => item.tone === 'unknown').map(item => item.label + ': ' + item.text.toLowerCase());
     notes.push(...summary.issues.slice(0, 6).map(item => [item.source_name, REASONS[item.reason] || item.reason || 'Требуется проверка'].filter(Boolean).join(': ')));
     if (summary.active > Math.min(summary.issues.length, 6)) notes.push('Другие текущие проблемы: ' + (summary.active - Math.min(summary.issues.length, 6)));
@@ -297,11 +362,12 @@
     shell.querySelectorAll('.cc-close-panel').forEach(button => button.addEventListener('click', closePanels));
   }
 
-  function closePanels() {
+  function closePanels(focusHub = true) {
     ui.activePanel = '';
     document.querySelector('.cc-tools-shell')?.classList.remove('panel-open');
     document.querySelectorAll('.cc-panel,.cc-hub-card').forEach(node => node.classList.remove('active'));
-    document.querySelector('.cc-tools-shell')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    document.dispatchEvent(new CustomEvent('xass:panel', {detail: {id: ''}}));
+    if (focusHub) document.querySelector('.cc-tools-shell')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   function openPanel(id) {
@@ -310,6 +376,7 @@
     document.querySelectorAll('.cc-panel').forEach(node => node.classList.toggle('active', node.dataset.ccPanelBody === id));
     document.querySelectorAll('.cc-hub-card').forEach(node => node.classList.toggle('active', node.dataset.ccPanel === id));
     const panel = document.querySelector('[data-cc-panel-body="' + CSS.escape(id) + '"]');
+    document.dispatchEvent(new CustomEvent('xass:panel', {detail: {id}}));
     if (id === 'files') renderFilesPanel();
     if (id === 'clipboard') renderClipboardPanel();
     if (id === 'timeline') loadTimeline();
@@ -363,12 +430,28 @@
     document.body.classList.add('cc-device-open');
     $('app').inert = true; $('tabs').inert = true;
     if (!wasOpen) $('ccAgentBack').focus({preventScroll: true});
+    if (item.last_payload?.agent_distribution === 'status-only') {
+      $('ccAgentSubtitle').textContent = item.source_type==='SERVER_AGENT'?'Linux · только мониторинг':'Только мониторинг';
+      if ($('ccAgentDetach')) $('ccAgentDetach').onclick = () => detachAgent(item, $('ccAgentDetach'));
+      return;
+    }
     bindAgentDetail(item);
     loadLatestScreenshot(item.source_name);
   }
 
   function agentDetailHtml(item) {
     const metrics = item.last_payload?.metrics || {}, system = item.system || item.last_payload?.system || {}, state = agentState(item);
+    if (item.last_payload?.agent_distribution === 'status-only') {
+      const measures = [['CPU',metrics.cpu_percent,'%'],['Память',metrics.ram_used_percent,'%'],
+        ['Диск',metrics.disk_used_percent,'%'],['Батарея',metrics.battery_percent,'%'],
+        ['Температура',metrics.battery_temperature_c,' °C'],
+        ['Время работы',Number.isFinite(metrics.uptime_seconds)?Math.floor(metrics.uptime_seconds/60):null,' мин']];
+      return '<div class="cc-card"><div class="cc-card-title">Последняя связь · ' +
+        esc(item.last_payload?.tags ? X.age(item.last_seen_at) : 'ждём первый отчёт') + '</div><div class="cc-metrics">'+
+        measures.filter(([,v])=>Number.isFinite(v)).map(([k,v,u])=>'<div class="cc-metric"><span>'+k+'</span><strong>'+esc(v+u)+'</strong></div>').join('')+
+        '</div><p>Этот ключ не даёт доступа к файлам, командам или экрану.</p></div>' +
+        (X.state.boot?.user?.is_owner?'<div class="cc-card"><button id="ccAgentDetach" class="btn danger">Отвязать агент</button><div id="ccDetachStatus" role="status"></div></div>':'');
+    }
     const reason = (item.attention_reasons || []).map(reason => REASONS[reason] || reason).join(', ');
     const action = (command, label, icon = '→', kind = '') => '<button class="cc-action ' + kind + '" data-cc-command="' + command + '" ' + (!item.is_online && command !== 'history' ? 'disabled' : '') + '><span class="cc-action-icon" aria-hidden="true">' + actionIcon(command) + '</span><span>' + label + '</span></button>';
     return '<div class="cc-detail-hero">' + agentIcon() + '<div><div class="cc-detail-name">' + esc(item.source_name) + '</div><div class="cc-agent-meta">' + esc(item.last_payload?.platform || item.source_type || 'Устройство') + ' · ' + esc(X.age(item.last_seen_at)) + '</div></div><span class="cc-agent-state ' + state[0] + '">' + state[1] + '</span></div>' +
@@ -801,6 +884,11 @@
   function enhance() {
     if (!X.state.boot) return;
     buildToolsHub(); createOverlays(); renderHomeOverview(); renderCompactAgents();
+    if (!X.state.archiveLinkHandled && X.state.shortcutHandled &&
+        new URLSearchParams(location.search).get('view') === 'archive') {
+      X.state.archiveLinkHandled = true;
+      openPanel('archive');
+    }
     if (ui.activePanel === 'files') renderFilesPanel();
     if (ui.activePanel === 'clipboard') renderClipboardPanel();
     if (ui.activePanel === 'rules') renderRulesPanel();
@@ -816,6 +904,7 @@
   });
   document.addEventListener('xass:boot', () => setTimeout(enhance, 0));
   document.addEventListener('xass:view', event => {
+    if (event.detail?.name !== 'tools' && ui.activePanel) closePanels(false);
     if (event.detail?.name === 'tools') setTimeout(() => { buildToolsHub(); renderCompactAgents(); enhanceNotifications(); }, 0);
   });
   window.addEventListener('beforeunload', () => ui.objectUrls.forEach(url => URL.revokeObjectURL(url)));

@@ -7,6 +7,7 @@ import random
 import time
 
 from app.bot_api import TelegramApiError, TelegramBotClient
+from app.services.integration_route import MESSAGES
 from app.config import Settings
 from app.db import SessionLocal
 from app.telegram_handler import TelegramUpdateHandler
@@ -38,7 +39,8 @@ class PollStatus:
         status = self.state
         if status == "online" and age is not None and age > timeout + 30:
             status = "stale"
-        return dict(state=status, last_ok_seconds=age, failures=self.failures,
+        return dict(state=status, **({"message": MESSAGES[status]} if status in MESSAGES else {}),
+                    last_ok_seconds=age, failures=self.failures,
                     retry_in_seconds=max(0, int(self.retry_at - now + .99)), processed=self.processed)
 
 
@@ -57,9 +59,15 @@ async def telegram_polling_loop(
     update_handler: TelegramUpdateHandler,
     stop_event: asyncio.Event,
     status: PollStatus | None = None,
+    *,
+    stop_on_conflict: bool = False,
+    after_batch=None,
 ) -> None:
     status = status or PollStatus()
     if not bot_client:
+        if status.state in MESSAGES:
+            logger.error("Telegram: %s", MESSAGES[status.state])
+            return
         status.state = "unconfigured"
         logger.warning("Polling requested but BOT_TOKEN is empty")
         return
@@ -93,6 +101,10 @@ async def telegram_polling_loop(
                     offset = update_id + 1
                     status.processed += 1
                     handling = False
+                if after_batch is not None and not stop_event.is_set():
+                    handling = True
+                    await after_batch(len(updates))
+                    handling = False
                 status.state = "online"
                 status.last_ok = time.monotonic()
                 status.retry_at = 0
@@ -105,12 +117,22 @@ async def telegram_polling_loop(
                 status.failures += 1
                 status.state = ("rate_limited" if code == 429 else "handler_error" if handling else
                                 "conflict" if code == 409 else "unauthorized" if code in (401, 403) else "retrying")
+                if isinstance(exc, TelegramApiError) and exc.route_error in MESSAGES:
+                    status.state = exc.route_error
+                if stop_on_conflict and status.state in {"conflict", "unauthorized"}:
+                    # Do not keep kicking a second consumer off getUpdates, or
+                    # keep trying a revoked token. No offset or webhook change.
+                    status.retry_at = 0
+                    logger.error("Polling halted (%s); operator review required", status.state)
+                    return
                 delay = retry_delay(settings.polling_retry_delay_sec, status.failures, code, wait)
                 status.retry_at = time.monotonic() + delay
-                logger.warning("Telegram %s (%s); retry in %.1fs", status.state, type(exc).__name__, delay)
+                logger.warning("Telegram %s (%s); retry in %.1fs", MESSAGES.get(status.state, status.state),
+                               type(exc).__name__, delay)
                 try:
                     await asyncio.wait_for(stop_event.wait(), timeout=delay)
                 except asyncio.TimeoutError:
                     pass
     finally:
-        status.state = "stopped" if stop_event.is_set() else "interrupted"
+        if not (stop_on_conflict and status.state in {"conflict", "unauthorized"}):
+            status.state = "stopped" if stop_event.is_set() else "interrupted"

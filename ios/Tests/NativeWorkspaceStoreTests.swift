@@ -58,6 +58,18 @@ final class NativeWorkspaceStoreTests: XCTestCase {
         XCTAssertNotNil(workspace.error)
     }
 
+    func testProjectReviewRejectsMissingRevisionAndDuplicateIdentifiers() throws {
+        let project = ["id":"waevue","title":"Waevue","url":"https://waevue.cfd"]
+        var json: [String:Any] = ["ok":true, "projects":[project], "current":false]
+        XCTAssertThrowsError(try NativeProjectRevision(json))
+        json["revision"] = String(repeating:"c", count:64)
+        let reviewed = try NativeProjectRevision(json)
+        XCTAssertEqual(reviewed.projects.first?.url, "https://waevue.cfd")
+        XCTAssertFalse(reviewed.current)
+        json["projects"] = [project,project]
+        XCTAssertThrowsError(try NativeProjectRevision(json))
+    }
+
     @MainActor func testProjectTitleEditPreservesCoverYearRangeTagsAndIdentity() async throws {
         let api = WorkspaceOwnerFixture()
         api.site["projects"] = [["id": "robot-controller", "title": "Controller", "subtitle": "Mechatronics",

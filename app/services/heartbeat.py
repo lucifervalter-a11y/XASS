@@ -164,6 +164,30 @@ async def mark_offline_sources(
     return stale_list
 
 
+def enrolled_source_query(owner_id: int):
+    """NAS restores retain history. Never use an old heartbeat as a current pairing."""
+    credential = select(AgentCredential.id).where(
+        AgentCredential.is_active.is_(True),
+        AgentCredential.created_by_user_id == owner_id,
+        AgentCredential.source_name == HeartbeatSource.source_name,
+        AgentCredential.source_type == HeartbeatSource.source_type,
+    )
+    return select(HeartbeatSource).where(credential.exists())
+
+
+async def device_lists(session: AsyncSession, settings: Settings, *, include_history: bool = False):
+    if not settings.telegram_mini_bot_id or settings.agent_api_key_enabled:
+        return await list_sources(session), []
+    current = list(await session.scalars(
+        enrolled_source_query(settings.owner_user_id).order_by(HeartbeatSource.source_name.asc())
+    ))
+    if not include_history:
+        return current, []
+    linked = {item.id for item in current}
+    old = [item for item in await list_sources(session) if item.id not in linked]
+    return current, old
+
+
 async def list_sources(session: AsyncSession) -> list[HeartbeatSource]:
     sources = await session.scalars(select(HeartbeatSource).order_by(HeartbeatSource.source_name.asc()))
     return list(sources)

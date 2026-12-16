@@ -34,6 +34,11 @@ class Settings(BaseSettings):
     )
 
     bot_token: str = ""
+    # Tokenless, third-party Mini App verification for the separate NAS web service.
+    telegram_mini_bot_id: int = 0
+    telegram_worker_status: str = ""
+    xass_telegram_proxy: str = Field("", repr=False, exclude=True)
+    xass_telegram_proxy_auth_file: str = Field("", repr=False, exclude=True)
     owner_user_id: int = 0
     authorized_user_ids: Annotated[list[int], NoDecode] = []
     admin_user_ids: Annotated[list[int], NoDecode] = []
@@ -82,6 +87,15 @@ class Settings(BaseSettings):
     )
     hermes_api_key: str = ""
     hermes_enabled: bool = True
+    # Separate from Hermes WebUI. Only opt in after provisioning a dedicated
+    # chat-only API Server profile without device access or agent tools.
+    xass_hermes_chat_enabled: bool = False
+    xass_hermes_chat_key: str = Field("", repr=False, exclude=True)
+    xass_hermes_chat_key_file: str = Field("", repr=False, exclude=True)
+    xass_hermes_chat_socket: str = ""
+    xass_hermes_chat_port: int = Field(8642, ge=1, le=65535)
+    xass_ollama_enabled: bool = False
+    xass_ollama_port: int = Field(11434, ge=1, le=65535)
 
     telegram_webhook_path: str = "change-me-webhook-path"
     telegram_secret_token: str = ""

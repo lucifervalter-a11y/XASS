@@ -14,6 +14,7 @@ from urllib.parse import urlsplit, urlunsplit
 import httpx
 
 from app.services.agent_updates import update_is_available
+from app.services.integration_route import MESSAGES as ROUTE_MESSAGES
 
 CORE_SERVICES = ("backend", "database", "telegram_bot", "public_site")
 
@@ -178,6 +179,7 @@ def summarize_control_status(
         if check.get("available") is False:
             reason_code = str(check.get("reason") or check.get("status") or "unavailable")
             reason = {
+                **ROUTE_MESSAGES,
                 "http_error": f"Сайт вернул HTTP {check.get('http_status') or 'ошибку'}",
                 "invalid_url": "Проверьте адрес сайта",
                 "not_configured": "Сервис не настроен",

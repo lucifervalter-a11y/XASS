@@ -27,6 +27,7 @@ jobs:
           cache-dependency-path: |
             requirements.txt
             deploy/recovery-requirements.txt
+            deploy/synology/bot-requirements.txt
             pc_client/requirements.txt
       - uses: actions/setup-node@v4
         with:
@@ -39,7 +40,9 @@ jobs:
           ffmpeg -version
           ffprobe -version
       - name: Install pinned Python dependencies
-        run: python -m pip install -r deploy/recovery-requirements.txt -r pc_client/requirements.txt
+        run: python -m pip install -r deploy/recovery-requirements.txt -r deploy/synology/bot-requirements.txt -r pc_client/requirements.txt
+      - name: Require HTTPS CONNECT and Gateway fixtures for the bot tests
+        run: python -B -c "import discord, aiohttp.web, cryptography.x509; assert discord.__version__ == '2.7.1'"
       - name: Python backend, media proxy and native regressions
         env:
           PYTHONUTF8: '1'

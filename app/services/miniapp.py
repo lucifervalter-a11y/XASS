@@ -1,17 +1,52 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import json
+import re
 import time
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import parse_qsl
 
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
 from app.config import Settings
 
 # initData older than this many seconds is rejected.
 MAX_AUTH_AGE_SEC = 24 * 60 * 60
+# https://core.telegram.org/bots/webapps#validating-data-for-third-party-use
+PRODUCTION_KEY = Ed25519PublicKey.from_public_bytes(bytes.fromhex(
+    "e7bf03a2fa4602af4580703d88dda5bb59f32ed8b02a56c187fe7d34caed242d"))
+
+
+def verify_signed_init_data(raw: str, bot_id: int) -> dict[str, str] | None:
+    """Verify Telegram's production signature, independent of the Bot API token."""
+    if not raw or len(raw) > 16384 or not raw.isascii() or bot_id <= 0:
+        return None
+    try:
+        fields = parse_qsl(raw, keep_blank_values=True, strict_parsing=True,
+                           errors="strict", max_num_fields=40)
+        pairs = dict(fields)
+        if len(pairs) != len(fields) or any(
+            not re.fullmatch(r"[a-zA-Z0-9_]+", k) or "\n" in v or "\r" in v
+            for k, v in fields
+        ):
+            return None
+        stamp = pairs.get("auth_date", "")
+        if not re.fullmatch(r"[0-9]{1,11}", stamp) or not -60 <= time.time() - int(stamp) <= MAX_AUTH_AGE_SEC:
+            return None
+        signature = pairs.pop("signature", "")
+        pairs.pop("hash", None)
+        if not re.fullmatch(r"[A-Za-z0-9_-]{86}(?:==)?", signature):
+            return None
+        check = f"{bot_id}:WebAppData\n" + "\n".join(f"{k}={pairs[k]}" for k in sorted(pairs))
+        PRODUCTION_KEY.verify(base64.urlsafe_b64decode(signature.rstrip("=") + "=="), check.encode())
+        return pairs
+    except (InvalidSignature, ValueError):
+        return None
 
 
 @dataclass(slots=True)
@@ -72,11 +107,12 @@ def parse_user(pairs: dict[str, str]) -> dict[str, Any] | None:
 
 def authenticate(init_data: str, settings: Settings) -> MiniAppUser | None:
     """Full Mini App authentication: verify signature, extract user, check authz."""
-    pairs = verify_init_data(init_data, settings.bot_token)
+    bot_id = getattr(settings, "telegram_mini_bot_id", 0)
+    pairs = verify_signed_init_data(init_data, bot_id) if bot_id else verify_init_data(init_data, settings.bot_token)
     if pairs is None:
         return None
     user = parse_user(pairs)
-    if user is None:
+    if user is None or (bot_id and (type(user.get("id")) is not int or user.get("is_bot"))):
         return None
     try:
         user_id = int(user.get("id") or 0)

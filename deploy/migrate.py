@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.config import Settings  # noqa: E402
 from app.services.server_backup import MAX_BYTES, create_snapshot, decrypt_file, restore_snapshot  # noqa: E402
 from app.services.server_transfers import decode_code  # noqa: E402
+from app.services.server_migration import _no_symlinks  # noqa: E402
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -49,11 +50,33 @@ def receive(code: str, destination: Path, postgres_url: str = ""):
 def activate(root: Path, source_stopped: bool):
     if not source_stopped:
         raise ValueError("Сначала остановите backend и агент на старом сервере; затем передайте --source-stopped")
+    root = root.absolute()
     marker = root / ".migration-pending"
-    if not marker.is_file():
+    inner = root / "data/.migration-pending"
+    _no_symlinks(marker)
+    _no_symlinks(inner)
+    # The data mount can be used without its parent. Keep its guard until
+    # the last step. A power loss after removing the outer guard is retryable.
+    inner_present = inner.exists()
+    if not marker.exists() and not inner_present:
         raise ValueError("В этом каталоге нет ожидающей активации миграции")
-    # The installer configures nginx/systemd separately. Activation only removes the guard.
+    if marker.exists() and (not marker.is_file() or marker.stat().st_nlink != 1
+                            or marker.stat().st_size > 256 or marker.read_text(encoding="utf-8").strip()
+                            != "Stop the source backend and agent before activating this copy."):
+        raise ValueError("Неизвестная блокировка миграции сервера")
+    if inner_present:
+        if (not inner.is_file() or inner.stat().st_nlink != 1 or inner.stat().st_size > 256
+                or inner.read_bytes() != b"Offline recovery only. Do not start before explicit cutover.\n"):
+            raise ValueError("Неизвестная блокировка миграции данных")
+        # Full provenance, integrity and attachment checks before touching either marker.
+        from app.services.legacy_recovery import verify_restored
+        if not marker.exists():
+            with marker.open("x", encoding="utf-8") as file:
+                file.write("Stop the source backend and agent before activating this copy.\n")
+        verify_restored(root)
     marker.unlink()
+    if inner_present:
+        inner.unlink()
     print("Копия активирована. Теперь можно запустить backend и переключить HTTPS-домен.")
 
 

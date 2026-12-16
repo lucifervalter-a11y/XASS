@@ -5,6 +5,8 @@ from urllib.parse import quote
 
 import httpx
 
+from app.services.integration_route import MESSAGES, Route, failure_code, private_io
+
 
 class TelegramApiError(RuntimeError):
     def __init__(
@@ -16,6 +18,7 @@ class TelegramApiError(RuntimeError):
         error_code: int | None = None,
         description: str | None = None,
         retry_after: int | None = None,
+        route_error: str | None = None,
     ):
         super().__init__(message)
         self.method = method
@@ -23,6 +26,7 @@ class TelegramApiError(RuntimeError):
         self.error_code = error_code
         self.description = description
         self.retry_after = retry_after
+        self.route_error = route_error
 
     def __str__(self) -> str:
         parts = [super().__str__()]
@@ -42,6 +46,9 @@ def _safe_http_error(message: str, method: str, exc: httpx.HTTPError) -> Telegra
 
     response = getattr(exc, "response", None)
     status_code = response.status_code if isinstance(response, httpx.Response) else None
+    if isinstance(exc, httpx.TransportError):
+        code = failure_code(exc)
+        return TelegramApiError(MESSAGES[code], method=method, route_error=code)
     return TelegramApiError(message, method=method, status_code=status_code)
 
 
@@ -55,24 +62,30 @@ class TelegramFileResponse:
 
     async def aiter_bytes(self, chunk_size: int | None = None):
         try:
-            async for chunk in self._response.aiter_bytes(chunk_size):
+            chunks = self._response.aiter_bytes(chunk_size)
+            while True:
+                with private_io():
+                    chunk = await anext(chunks, None)
+                if chunk is None:
+                    return
                 yield chunk
         except httpx.HTTPError as exc:
             raise _safe_http_error("Telegram file download failed", "downloadFile", exc) from None
 
     async def aclose(self) -> None:
         try:
-            await self._response.aclose()
+            with private_io():
+                await self._response.aclose()
         except httpx.HTTPError as exc:
             raise _safe_http_error("Telegram file close failed", "downloadFile", exc) from None
 
 
 class TelegramBotClient:
-    def __init__(self, token: str, timeout_sec: int = 20):
+    def __init__(self, token: str, timeout_sec: int = 20, *, route: Route | None = None):
         self.token = token
         self.base_url = f"https://api.telegram.org/bot{token}"
         self.file_url = f"https://api.telegram.org/file/bot{token}"
-        self.client = httpx.AsyncClient(timeout=timeout_sec)
+        self.client = (route or Route.load("telegram")).http_client(timeout=timeout_sec)
 
     async def close(self) -> None:
         await self.client.aclose()
@@ -142,6 +155,15 @@ class TelegramBotClient:
         result = await self._request("getMe")
         return result if isinstance(result, dict) else {}
 
+    async def get_webhook_info(self) -> dict[str, Any]:
+        """Check delivery mode without changing the webhook or acknowledging any updates."""
+        result = await self._request("getWebhookInfo")
+        return result if isinstance(result, dict) else {}
+
+    async def get_business_connection(self, connection_id: str) -> dict[str, Any]:
+        result = await self._request("getBusinessConnection", payload={"business_connection_id": connection_id})
+        return result if isinstance(result, dict) else {}
+
     async def get_updates(
         self,
         *,
@@ -171,6 +193,7 @@ class TelegramBotClient:
         parse_mode: str | None = None,
         disable_web_page_preview: bool = True,
         disable_notification: bool = False,
+        protect_content: bool = False,
     ) -> dict[str, Any]:
         payload: dict[str, Any] = {
             "chat_id": chat_id,
@@ -178,6 +201,8 @@ class TelegramBotClient:
             "disable_web_page_preview": disable_web_page_preview,
             "disable_notification": disable_notification,
         }
+        if protect_content:
+            payload["protect_content"] = True
         if business_connection_id:
             payload["business_connection_id"] = business_connection_id
         if reply_markup:
@@ -297,7 +322,8 @@ class TelegramBotClient:
         except httpx.HTTPError as exc:
             if response is not None:
                 try:
-                    await response.aclose()
+                    with private_io():
+                        await response.aclose()
                 except httpx.HTTPError:
                     # Preserve the original, already-sanitized download failure;
                     # closing a response must never surface its token-bearing URL.
@@ -337,12 +363,24 @@ class TelegramBotClient:
             payload["caption"] = caption
         return await self._request("sendDocument", payload=payload)
 
+    async def send_private_document(
+        self, chat_id: int, name: str, content: bytes, *, mime: str = "application/octet-stream"
+    ) -> dict[str, Any]:
+        """Only for user-requested exports and private attachments. No disk paths or previews."""
+        return await self._request(
+            "sendDocument",
+            data={"chat_id": str(chat_id), "protect_content": "true", "disable_notification": "true"},
+            files={"document": (name, content, mime)},
+        )
+
     async def send_media_by_file_id(
         self,
         chat_id: int,
         file_id: str,
         media_type: str,
         caption: str | None = None,
+        *,
+        private: bool = False,
     ) -> dict[str, Any]:
         telegram_type = (media_type or "document").strip().lower()
         method_and_field = {
@@ -351,11 +389,15 @@ class TelegramBotClient:
             "voice": ("sendVoice", "voice"),
             "video_note": ("sendVideoNote", "video_note"),
             "audio": ("sendAudio", "audio"),
+            "animation": ("sendAnimation", "animation"),
+            "sticker": ("sendSticker", "sticker"),
             "document": ("sendDocument", "document"),
         }
         method, field = method_and_field.get(telegram_type, method_and_field["document"])
         payload: dict[str, Any] = {"chat_id": chat_id, field: file_id}
-        if caption and telegram_type != "video_note":
+        if private:
+            payload.update(protect_content=True, disable_notification=True)
+        if caption and telegram_type not in {"video_note", "sticker"}:
             payload["caption"] = caption
         return await self._request(method, payload=payload)
 

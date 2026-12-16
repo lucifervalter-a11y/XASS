@@ -349,5 +349,57 @@ class TestAccessDelegation(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(conn.is_enabled)
 
 
+    async def test_history_filters_each_row_even_if_peer_and_sender_coincide(self):
+        for who, cid in ((self.owner_id, "archive-a"), (50005, "archive-b")):
+            if who != self.owner_id:
+                await grant_user_access(self.session, user_id=who)
+            await upsert_business_connection(self.session, connection_id=cid, user_id=who)
+            self.session.add(MessageLog(chat_id=900, telegram_message_id=who, chat_type="private",
+                                        chat_title="peer", from_user_id=50005, business_connection_id=cid,
+                                        deleted=True, text_content="private-" + cid))
+        await self.session.commit()
+        for who, mine, other in ((self.owner_id, "archive-a", "archive-b"), (50005, "archive-b", "archive-a")):
+            await self.handler._handle_chat_history_command(self.session, who, "/chat 900", user_id=who)
+            result = self.bot_client.send_message.await_args.args[1]
+            self.assertIn("private-" + mine, result)
+            self.assertNotIn("private-" + other, result)
+            await self.handler._handle_deleted_history_command(self.session, who, user_id=who)
+            result = self.bot_client.send_message.await_args.args[1]
+            self.assertIn("private-" + mine, result)
+            self.assertNotIn("private-" + other, result)
+        self.bot_client.send_message.reset_mock()
+        await self.handler._handle_deleted_history_command(self.session, -900, user_id=50005)
+        await self.handler._handle_chats_command(self.session, -900, user_id=50005)
+        self.bot_client.send_message.assert_not_called()
+
+    async def test_unknown_connection_never_redirects_deleted_text_to_owner(self):
+        cfg = AppConfig(id=1, save_mode="SAVE_FULL", notify_chat_id=self.owner_id)
+        self.session.add(cfg)
+        await self.session.commit()
+        await self.handler.handle_update(self.session, {"deleted_business_messages": {
+            "business_connection_id": "unverified", "chat": {"type": "private", "id": 900}, "message_ids": [111],
+        }})
+        self.bot_client.send_message.assert_not_called()
+
+    async def test_late_create_repairs_tombstone_without_reviving_or_mixing_accounts(self):
+        from app.services.message_logging import handle_update_logging
+        config = AppConfig(id=1, save_mode="SAVE_FULL", notify_chat_id=self.owner_id)
+        self.session.add(config)
+        await self.session.commit()
+        address = {"business_connection_id": "archive-a", "chat": {"type": "private", "id": 909}}
+        inbound = dict(address, message_id=444, date=1700000011, text="original")
+        for update in ({"deleted_business_messages": dict(address, message_ids=[444])},
+                       {"business_message": inbound},
+                       {"edited_business_message": dict(inbound, text="not mine", business_connection_id="other")},
+                       {"deleted_business_messages": dict(address, message_ids=[444])}):
+            await handle_update_logging(self.session, update, config=config, owner_user_id=self.owner_id,
+                                        bot_client=None)
+        result = await self.session.scalar(select(MessageLog).filter_by(telegram_message_id=444))
+        self.assertTrue(result.deleted)
+        self.assertEqual(result.text_content, "original")
+        self.assertEqual(result.raw_event["text"], "original")
+        self.assertEqual(result.business_connection_id, "archive-a")
+
+
 if __name__ == "__main__":
     unittest.main()

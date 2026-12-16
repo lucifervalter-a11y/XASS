@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
 from app.models import AccessGrant, BusinessConnection, MessageLog
+from app.inbox_models import InboxPreferences
 from app.services.auth import is_owner
 
 logger = logging.getLogger(__name__)
@@ -52,7 +53,7 @@ async def grant_user_access(
         if note:
             grant.note = note
     await session.commit()
-    logger.info("Granted access to user %s (business=%s, deleted=%s, music=%s)", user_id, can_business, can_view_deleted, can_music)
+    logger.info("Access grant saved (business=%s, deleted=%s, music=%s)", can_business, can_view_deleted, can_music)
     return grant
 
 
@@ -61,11 +62,15 @@ async def revoke_user_access(session: AsyncSession, user_id: int) -> bool:
     if grant is None:
         return False
     grant.is_active = False
+    profile = await session.get(InboxPreferences, user_id)
+    if profile:
+        from app.services.inbox_links import unlink
+        unlink(profile)
     connections = list(await session.scalars(select(BusinessConnection).where(BusinessConnection.user_id == user_id)))
     for conn in connections:
         conn.is_enabled = False
     await session.commit()
-    logger.info("Revoked access and disabled connections for user %s", user_id)
+    logger.info("Access revoked and connections disabled")
     return True
 
 
@@ -140,7 +145,7 @@ async def upsert_business_connection(
         conn.can_reply = can_reply
         conn.is_enabled = is_enabled
     await session.commit()
-    logger.info("Upserted business connection %s for user %s (enabled=%s)", connection_id, user_id, is_enabled)
+    logger.info("Business connection updated (enabled=%s)", is_enabled)
     return conn
 
 
@@ -156,6 +161,7 @@ async def get_user_connection_ids(session: AsyncSession | None, user_id: int) ->
     rows = await session.scalars(
         select(BusinessConnection.connection_id).where(
             BusinessConnection.user_id == user_id,
+            BusinessConnection.user_chat_id == user_id,
             BusinessConnection.is_enabled.is_(True),
         )
     )

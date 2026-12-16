@@ -1,7 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
-    <application android:label="XASS Статус" android:allowBackup="false"
-        android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+    <application android:label="XASS" android:icon="@drawable/xass_icon" android:allowBackup="false"
+        android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.NoActionBar">
+        <activity android:name=".LibraryActivity" android:exported="false" />
         <activity android:name=".StatusActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

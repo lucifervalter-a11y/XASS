@@ -163,14 +163,20 @@ function elements() {
   };
 }
 
-function homeDevicesPage() {
+function homeDevicesPage(search = '') {
   const $ = elements();
   const state = {};
   const requests = [];
+  const views = [];
+  const events = [];
   $('app').hidden = $('homeDevices').hidden = true;
   $('homeDevices').setAttribute = (name, value) => { $('homeDevices')[name] = value; };
   const context = vm.createContext({
-    $, state, location: {hash: ''},
+    $, state, URLSearchParams, location: {hash: '', search},
+    Event, document: {dispatchEvent(e) { events.push(e.type); }},
+    showView(name) { views.push(name); },
+    loadConversations() {},
+    requestAnimationFrame() {},
     api(path) {
       assert.equal(path, 'bootstrap');
       return new Promise((resolve, reject) => requests.push({resolve, reject}));
@@ -180,8 +186,20 @@ function homeDevicesPage() {
   });
   vm.runInContext(pageFunction('function setHomeDevicesState(', 'function showDeny(') +
     pageFunction('function showDeny(', '\nfunction '), context);
-  return {$, requests, load: context.loadBoot};
+  return {$, requests, views, events, load: context.loadBoot};
 }
+
+test('Telegram shortcuts open only once and do not hijack later refreshes', async () => {
+  for (const [view, expected] of [['archive', ['tools']], ['music', ['music']], ['bad', []]]) {
+    const {requests, views, load} = homeDevicesPage('?view='+view);
+    for (let i=0; i<2; i++) {
+      const task = load();
+      requests[i].resolve({status:200, data:{ok:true,sources:[]}});
+      await task;
+    }
+    assert.deepEqual(views,expected);
+  }
+});
 
 test('home devices distinguishes loading, empty and populated bootstrap responses', async () => {
   const {$, requests, load} = homeDevicesPage();
@@ -241,15 +259,25 @@ test('failed device refresh hides stale rows and retries the same request once',
 
 test('initial bootstrap distinguishes service failure from denied access', async () => {
   for (const [status, title] of [[503, 'Не удалось загрузить главную'], [401, 'Нет доступа'], [403, 'Нет доступа']]) {
-    const {$, requests, load} = homeDevicesPage();
+    const {$, requests, events, load} = homeDevicesPage();
     const pending = load();
     requests[0].resolve({status, data: {ok: false, detail: 'test response'}});
     await pending;
+    assert.deepEqual(events, status === 503 ? [] : ['xass:logout']);
     assert.equal($('app').hidden, true);
     assert.equal($('deny').style.display, 'block');
     assert.equal($('denyTitle').textContent, title);
     assert.equal($('loader').style.display, 'none');
   }
+});
+
+test('Synology does not start the Git server updater', async () => {
+  const state={boot:{archive:{mode:'synology'}}};
+  let requests=0;
+  const context = vm.createContext({$:elements(), state, api: async () => {requests++;}});
+  vm.runInContext(pageFunction('async function loadUpdateStatus()', "\n$('checkUpdateBtn').onclick"), context);
+  await context.loadUpdateStatus();
+  assert.equal(requests,0);
 });
 
 test('update status shows Git and authorization failures instead of success', async () => {
@@ -258,7 +286,7 @@ test('update status shows Git and authorization failures instead of success', as
     {status: 401, data: {detail: 'Session expired'}}
   ]) {
     const $ = elements();
-    const context = vm.createContext({$, api: async () => response});
+    const context = vm.createContext({$, state:{}, api: async () => response});
     vm.runInContext(pageFunction('async function loadUpdateStatus()', "\n$('checkUpdateBtn').onclick"), context);
     await context.loadUpdateStatus();
     assert.match($('updateResult').textContent, /Не удалось проверить обновление/);
@@ -270,7 +298,7 @@ test('update status shows Git and authorization failures instead of success', as
 test('valid update status enables installation only when an update exists', async () => {
   for (const has_updates of [false, true]) {
     const $ = elements();
-    const context = vm.createContext({$, api: async () => ({status: 200, data: {ok: true, has_updates, errors: [], commits: [{}]}})});
+    const context = vm.createContext({$, state:{}, api: async () => ({status: 200, data: {ok: true, has_updates, errors: [], commits: [{}]}})});
     vm.runInContext(pageFunction('async function loadUpdateStatus()', "\n$('checkUpdateBtn').onclick"), context);
     await context.loadUpdateStatus();
     assert.equal($('runUpdateBtn').disabled, !has_updates);
@@ -280,7 +308,7 @@ test('valid update status enables installation only when an update exists', asyn
 
 test('server update result distinguishes Git identity from Windows client updates', async () => {
   const $ = elements();
-  const context = vm.createContext({$, api: async () => ({status: 200, data: {
+  const context = vm.createContext({$, state:{}, api: async () => ({status: 200, data: {
     ok: true, has_updates: false, errors: [], branch: 'main',
     current: {short_hash: '28a1bd0'}, remote: {short_hash: '28a1bd0'}
   }})});
@@ -345,9 +373,15 @@ test('inline and external application scripts are syntactically valid', () => {
 test('shell cache includes the security-updated control client and current music assets', async () => {
   const h = workerHarness();
   await h.install();
-  assert.deepEqual(await h.caches.keys(), ['xass-shell-v17']);
+  assert.deepEqual(await h.caches.keys(), ['xass-shell-v22-studio-2']);
+  const studio = ['archive.css','archive.js','studio.css','studio.js','xaips.js','channel.js','transfer.js','link.js','screen.js','models.js','presentation.js'];
+  for (const asset of studio) {
+    const url = '/assets/miniapp-' + asset + '?v=' + (/^(studio|archive)\./.test(asset)?'0221':'0220');
+    assert(pageSource.includes('"' + url + '"'), 'studio asset not linked: ' + asset);
+    assert.equal(await (await h.caches.match(url)).text(), 'cached:' + url);
+  }
   for (const extension of ['css', 'js']) {
-    const music = `/assets/miniapp-music.${extension}?v=0170`;
+    const music = `/assets/miniapp-music.${extension}?v=${extension === 'js' ? '0220' : '0170'}`;
     assert(pageSource.includes('"' + music + '"'), 'page must request the new music release');
     assert.equal(await (await h.caches.match(music)).text(), 'cached:' + music);
     const old = `/assets/miniapp-music.${extension}?v=0160`;

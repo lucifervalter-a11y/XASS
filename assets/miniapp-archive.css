@@ -1,0 +1,127 @@
+/* Compact Telegram web view and regular two-column archive share one thread. */
+#archiveRoom .xa-feed {display:flex;align-items:center;justify-content:space-between;margin:0 12px 8px;padding:12px;
+  background:#267dff20;color:#77b1ff;border:0;border-radius:12px;min-height:44px;font:inherit;font-weight:600;font-size:14px;cursor:pointer}
+#archiveRoom .xa-feed::after {content:"›";font-size:21px;line-height:1}
+#archiveRoom .xa-feed[aria-pressed=true] {background:#1768d8;color:white}
+#archiveRoom .xa-feed[hidden] {display:none}
+#archiveRoom .xa-source {display:block;text-align:left;background:none;color:#acd0ff;font-size:14px;
+  padding:0 0 6px;border:0;font-weight:650;overflow-wrap:anywhere;cursor:pointer}
+#archiveRoom .sent .xa-source {color:#fff}
+#app [data-cc-panel-body=archive] {position:relative;padding:0;border:0;margin:0;scroll-margin-top:12px}
+#app [data-cc-panel-body=archive]>.cc-tools-head {position:absolute;inset:5px 0 auto auto;z-index:2;margin:0}
+#app [data-cc-panel-body=archive]>.cc-tools-head>div {display:none}
+#app [data-cc-panel-body=archive] .cc-close-panel,#archiveRoom .xa-circle {
+  display:inline-grid;place-items:center;min-height:40px;height:40px;min-width:40px;width:40px;padding:0;
+  background:#ffffff0e!important;border:1px solid #ffffff0f!important;border-radius:50%;color:#e2e4eb;flex:none}
+#archiveRoom {--xa-line:#ffffff13;--xa-quiet:#a3a4b0;--xa-pop:#ff8c91;container-type:inline-size;
+  background:none!important;box-shadow:none!important;border:0!important;padding:0!important;margin:0!important;color:#fff}
+#archiveRoom * {box-sizing:border-box;min-width:0}
+#archiveRoom h2,#archiveRoom h3,#archiveRoom p {margin:0;text-transform:none;text-shadow:none}
+#archiveRoom button {font:inherit;color:inherit;cursor:pointer;background:none;box-shadow:none;border:0;padding:0}
+#archiveRoom button:disabled {opacity:.55;cursor:default}
+#archiveRoom button:active {opacity:.74}
+#archiveRoom button:focus-visible,#archiveRoom input:focus-visible {outline:2px solid var(--st-blue);outline-offset:-2px}
+#archiveRoom svg {width:20px;height:20px;display:block}
+#archiveRoom .xa-top {display:flex;justify-content:space-between;align-items:center;padding:0 49px 15px 3px;gap:8px;min-height:66px}
+#archiveRoom h2 {font-size:clamp(21px,5.6cqw,29px);font-weight:710;line-height:1.13;letter-spacing:-.7px}
+#archiveRoom #archiveSummary {margin-top:5px;font-size:12px;color:var(--xa-quiet);line-height:1.35}
+#archiveNotice {font-size:14px;color:#ffca91;padding:6px 0 15px}
+#archiveRoom .xa-columns {display:grid;grid-template-columns:clamp(316px,35%,390px) minmax(0,1fr);
+  height:clamp(420px,calc(100dvh - 180px),980px);overflow:hidden;
+  border:1px solid var(--xa-line);border-radius:24px;background:#141417;isolation:isolate}
+#archiveRoom .xa-sidebar {display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--xa-line);background:#19191d}
+#archiveRoom .xa-search {padding:16px 14px 0}
+#archiveRoom input {border:none!important;box-shadow:none!important;border-radius:12px;background:#ffffff0c;
+  height:40px;padding:0 13px;width:100%;font-size:16px;color:#f5f5f9}
+#archiveRoom input::placeholder {color:#a7a7b3;font-size:15px}
+#archiveRoom .xa-pills {display:flex;gap:3px;flex-shrink:0;overflow:auto;scrollbar-width:none;padding:10px 10px 12px;border-bottom:1px solid var(--xa-line)}
+#archiveRoom .xa-pills button {font-size:13px;font-weight:552;line-height:34px;padding:0 9px;border-radius:18px;color:#aaaab6;white-space:nowrap;flex:auto}
+#archiveRoom .xa-pills [aria-pressed=true] {background:#ffffff17;color:#fff}
+#archiveRoom .xa-pills [data-filter=delete][aria-pressed=true] {color:#ffb1b2;background:#e9475c24}
+#conversationList,#archiveStream {min-height:0;overscroll-behavior:contain;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#ffffff30 transparent}
+#conversationList {padding-block:4px 12px;flex:1}
+#archiveRoom .xa-row {display:flex;align-items:center;margin:0 7px;position:relative}
+#archiveRoom .xa-row+.xa-row::before {content:"";position:absolute;top:0;left:62px;right:9px;height:1px;background:var(--xa-line)}
+#archiveRoom .xa-open {display:flex;align-items:center;text-align:left;gap:10px;padding:12px 8px;flex:1}
+#archiveRoom .xa-face {display:grid;place-items:center;flex:none;width:44px;height:44px;overflow:hidden;border-radius:50%;
+  font-size:15px;font-weight:650;color:white;background:linear-gradient(145deg,hsl(var(--tone) 63% 62%),hsl(calc(var(--tone) + 32) 60% 41%))}
+#archiveRoom .xa-face img {height:100%;width:100%;object-fit:cover}
+#archiveRoom .xa-label {flex:1}
+#archiveRoom :is(.xa-title,.xa-preview) {display:flex;gap:8px;align-items:center;justify-content:space-between}
+#archiveRoom :is(.xa-title strong,.xa-preview>span:first-child,.xa-name h3,.xa-name span) {display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#archiveRoom .xa-title strong {font-weight:625;font-size:16px;letter-spacing:-.3px}
+#archiveRoom .xa-title time {font-size:11px;white-space:nowrap;color:var(--xa-quiet)}
+#archiveRoom .xa-preview {height:23px;margin-top:3px;color:var(--xa-quiet);font-size:14px}
+#archiveRoom .xa-removed {font-size:11px;font-weight:630;line-height:20px;min-width:20px;
+  padding-inline:5px;background:#e9475c22;color:#ff9d9f;border-radius:13px;text-align:center;flex:none}
+#archiveRoom .xa-pin {width:32px;height:50px;color:#898994;display:grid;place-items:center}
+#archiveRoom .xa-pin svg {width:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;transform:rotate(32deg)}
+#archiveRoom .xa-pin[aria-pressed=true] svg {fill:var(--st-blue);stroke:var(--st-blue)}
+#archiveRoom .xa-row.selected {background:#ffffff0e;border-radius:14px}
+#archiveRoom .xa-empty {text-align:center;color:var(--xa-quiet);padding:30px 12px;font-size:15px}
+#xaPlaceholder {display:flex;align-items:center;justify-content:center;flex-direction:column;text-align:center;padding:20px;gap:12px}
+#archiveRoom #xaPlaceholder svg {width:46px;height:46px;stroke:var(--st-blue);stroke-width:1.4}
+#xaPlaceholder strong {font-size:21px;letter-spacing:-.4px}
+#xaPlaceholder p {color:var(--xa-quiet);max-width:235px;line-height:1.5;font-size:15px}
+#archiveRoom.in-thread #xaPlaceholder {display:none}
+#conversationThread {display:flex;position:relative;min-height:0;flex-direction:column;
+  background:radial-gradient(ellipse at 90% 85%,#30569526,transparent 65%),#101115}
+#archiveRoom .xa-person {display:flex;align-items:center;gap:10px;padding:12px;flex-shrink:0;border-bottom:1px solid var(--xa-line)}
+#archiveRoom .xa-name {flex:1}
+#archiveRoom .xa-name h3 {font-size:17px;font-weight:625;line-height:1.35;letter-spacing:-.25px}
+#archiveRoom .xa-name span {font-size:12px;color:var(--xa-quiet);margin-top:3px}
+#archiveRoom #threadBack svg {transform:rotate(180deg)}
+#archiveRoom #threadAI {color:var(--st-blue)}
+#archiveRoom .xa-thread-tools {display:flex;align-items:center;gap:12px;padding:6px 12px;color:var(--xa-quiet);font-size:13px}
+#archiveRoom .xa-stream {flex:1;padding:12px clamp(12px,3cqw,26px) 20px;overflow-anchor:none}
+#archiveRoom #threadMore {display:block;border-radius:20px;margin:6px auto 16px;padding:10px 15px;font-size:13px;background:#ffffff0b;color:var(--st-blue)}
+#threadMessages {display:flex;flex-direction:column;align-items:flex-start;gap:5px}
+#archiveRoom .xa-day {margin:12px auto;color:#b9bbc6;font-size:12px;font-weight:550;padding:5px 13px;border-radius:18px;background:#ffffff09}
+#archiveRoom .xa-post {max-width:min(83%,580px);border-radius:19px 19px 19px 6px;padding:10px 14px 7px;background:#292a31;
+  overflow-wrap:anywhere;line-height:1.32;font-size:16px;letter-spacing:-.14px}
+#archiveRoom .xa-post.sent {align-self:flex-end;background:linear-gradient(170deg,#277be8,#1159c8);border-radius:19px 19px 6px 19px}
+#archiveRoom .xa-post.removed:not(.sent) {background:#30292f}
+#archiveRoom .xa-post.sent+.xa-post:not(.sent),#archiveRoom .xa-post:not(.sent)+.xa-post.sent {margin-top:5px}
+#archiveRoom .xa-text {white-space:pre-wrap}
+#archiveRoom .xa-meta {display:flex;justify-content:flex-end;align-items:center;gap:6px;flex-wrap:wrap;font-size:11px;color:#ffffffab;margin-top:5px}
+#archiveRoom .xa-meta .xa-del {color:#ffb5b6;font-weight:570;margin-right:auto}
+#archiveRoom .sent .xa-meta .xa-del {color:white}
+#archiveRoom .xa-del::before {content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:#ff858e;margin-right:5px;vertical-align:1px}
+#archiveRoom .xa-quote,#archiveRoom .xa-forward {padding:7px 10px;margin-bottom:8px;font-size:13px;background:#0002;border-left:3px solid #fff9;border-radius:5px}
+#archiveRoom .xa-file {display:block;max-width:100%;max-height:300px;border-radius:10px;object-fit:contain}
+#archiveRoom .xa-muted {font-size:14px;color:#fffd;font-style:italic}
+#archiveRoom .xa-load,#archiveRoom a.xa-file {display:block;text-decoration:none;background:#0003;padding:11px 15px;border-radius:13px;font-size:15px;margin-top:4px;color:#fff}
+#archiveRoom .xa-history {font-size:14px;margin-top:7px;border-top:1px solid #fff3}
+#archiveRoom summary {cursor:pointer;font-size:13px;color:#ffffffd8;line-height:1.5;padding:7px 0}
+#archiveRoom .xa-history small {display:block;margin:6px 0;color:#fffb}
+#threadHint {padding:9px 14px 13px;text-align:center;color:var(--xa-quiet);font-size:12px;border-top:1px solid var(--xa-line);flex-shrink:0}
+#archiveRoom #threadBottom {position:absolute;bottom:52px;right:13px;transform:rotate(90deg);background:#34353d!important}
+#archiveRoom .xa-info {padding:9px 4px;line-height:1.5;color:var(--xa-quiet);font-size:13px}
+#archiveRoom .xa-info summary {color:var(--xa-quiet)}
+#xaAssist {position:fixed;inset:0;margin:auto;overflow:auto;overscroll-behavior:contain;
+  width:min(94vw,520px);max-height:88dvh;border:1px solid #fff2;background:#202025;color:#fff;
+  border-radius:24px;padding:20px;box-shadow:0 24px 80px #0007}
+#xaAssist::backdrop {background:#08081299;backdrop-filter:blur(10px)}
+#xaAssist header {display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+#xaAssist p,#xaAssist label {font-size:14px;line-height:1.45;color:#cacbd4}
+#xaAssist :is(textarea,select) {background:#111115;color:#fff;width:100%;margin:10px 0;border-radius:12px;
+  border:1px solid #fff1;font:inherit;font-size:16px;padding:11px;resize:vertical}
+#archiveRoom #xaAssist .studio-button {display:block;text-align:center;padding:11px 15px;background:#1768d8;
+  border-radius:14px;width:100%;margin-top:12px;font-weight:600;min-height:44px}
+#archiveRoom #xaResult {white-space:pre-wrap;overflow-wrap:anywhere;padding-top:12px;color:#fff}
+@container (max-width:720px) {
+  #archiveRoom .xa-columns {grid-template-columns:100%;border-radius:18px;height:clamp(355px,calc(100dvh - 196px - env(safe-area-inset-bottom)),900px)}
+  #archiveRoom #xaPlaceholder,#archiveRoom.in-thread .xa-sidebar {display:none}
+  #archiveRoom .xa-sidebar {border:none}
+  #archiveRoom .xa-person {gap:5px;padding:9px 8px}
+  #archiveRoom .xa-person .xa-face {width:36px;height:36px;font-size:14px;margin-right:3px}
+  #archiveRoom .xa-person .xa-name h3 {font-size:16px}
+  #archiveRoom .xa-name h3 {overflow-wrap:anywhere;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+  #archiveRoom .xa-post {max-width:90%}
+  #archiveRoom .xa-pills button {padding-inline:7px}
+}
+@container (max-width:342px) {
+  #archiveRoom .xa-person .xa-face {display:none}
+  #archiveRoom .xa-title time {font-size:10px}
+  #archiveRoom .xa-pills button {padding-inline:5px;font-size:12px}
+}

@@ -238,29 +238,80 @@ private struct NativeAdvancedNotice: View {
     }
 }
 
-@MainActor private struct NativeConversationsView: View {
+private struct NativeChatFilter: View {
+    @Binding var value: String
+    var body: some View {
+        Picker("Показать", selection: $value) {
+            Text("Все").tag("")
+            Text("Удалённые").tag("deleted")
+            Text("Правки").tag("edited")
+            Text("Медиа").tag("media")
+        }.pickerStyle(.segmented)
+    }
+}
+
+@MainActor struct NativeConversationsView: View {
     @ObservedObject var store: NativeStore
     @StateObject private var data: NativeAdvancedStore
     @State private var query = ""
+    @State private var filter = ""
     init(store: NativeStore) { self.store = store; _data = StateObject(wrappedValue: NativeAdvancedStore(owner: store)) }
+
+    private func preview(_ chat: NativeConversation) -> String {
+        if filter == "deleted" { return chat.deletedText ?? "Удалённое сообщение" }
+        if filter == "edited" { return chat.editedText ?? "Изменённое сообщение" }
+        return chat.text
+    }
+    private var filtered: [NativeConversation] {
+        data.chats.filter { chat in
+            if filter == "deleted" && chat.deletedCount == 0 { return false }
+            if filter == "edited" && chat.editedCount == 0 { return false }
+            if filter == "media" && chat.mediaCount == 0 { return false }
+            return query.isEmpty || chat.title.localizedCaseInsensitiveContains(query) ||
+                preview(chat).localizedCaseInsensitiveContains(query)
+        }
+    }
+
     var body: some View {
         List {
+            NativeChatFilter(value: $filter).listRowSeparator(.hidden)
             NativeAdvancedNotice(data: data)
-            if !data.busy && data.error == nil && data.chats.isEmpty { ContentUnavailableView("Архив пока пуст", systemImage: "text.bubble", description: Text("Здесь появятся переписки, сохранённые ботом XASS.")) }
-            ForEach(data.chats.filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) || $0.text.localizedCaseInsensitiveContains(query) }) { chat in
-                NavigationLink { NativeConversationReader(store: store, chat: chat) } label: {
-                    VStack(alignment: .leading, spacing: 5) {
-                        HStack { if chat.pinned { Image(systemName: "pin.fill").font(.caption) }; Text(chat.title).font(.headline) }
-                        Text(chat.text).lineLimit(2).font(.subheadline).foregroundStyle(.secondary)
-                        Text("Сообщений: \(chat.count)").font(.caption).foregroundStyle(.secondary)
-                    }
+            if !data.busy && data.error == nil && filtered.isEmpty {
+                ContentUnavailableView("Здесь пока пусто", systemImage: "text.bubble",
+                    description: Text("Проверьте фильтр и подключение к Telegram Business."))
+            }
+            ForEach(filtered) { chat in
+                NavigationLink { NativeConversationReader(store: store, chat: chat, selected: filter) } label: {
+                    HStack(spacing: 12) {
+                        let initials = chat.title.split(separator: " ").prefix(2).compactMap(\.first)
+                        Text(String(initials).uppercased()).font(.headline).foregroundStyle(.white)
+                            .frame(width: 48, height: 48).background(.blue.gradient, in: Circle())
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack {
+                                if chat.pinned { Image(systemName: "pin.fill").font(.caption).foregroundStyle(.orange) }
+                                Text(chat.title).font(.headline).lineLimit(1)
+                                Spacer(minLength: 4)
+                                if chat.deletedCount > 0 {
+                                    Label(String(chat.deletedCount), systemImage: "trash")
+                                        .font(.caption.weight(.medium)).foregroundStyle(.red)
+                                }
+                            }
+                            Text(preview(chat)).lineLimit(2).font(.subheadline).foregroundStyle(.secondary)
+                            if !chat.lastDate.isEmpty {
+                                Text(NativeAdvancedStore.date(chat.lastDate)).font(.caption2).foregroundStyle(.secondary)
+                            }
+                        }
+                    }.padding(.vertical, 4)
                 }.swipeActions(edge: .leading) {
                     Button(chat.pinned ? "Открепить" : "Закрепить") { Task { await data.perform { try await data.pin(chat) } } }.tint(.orange)
                 }
             }
-        }.navigationTitle("Архив переписок").searchable(text: $query, prompt: "Название или последнее сообщение")
-            .task { await data.perform { try await data.loadChats() } }
-            .refreshable { await data.perform { try await data.loadChats() } }
+        }.listStyle(.plain)
+        .navigationTitle("Переписки").searchable(text: $query, prompt: "Название или сообщение")
+        .task { if store.authorized { await data.perform { try await data.loadChats() } } }
+        .refreshable { if store.authorized { await data.perform { try await data.loadChats() } } }
+        .onChange(of: store.authorized) { _, value in if !value { query = ""; data.chats = [] } }
     }
 }
 
@@ -268,46 +319,123 @@ private struct NativeAdvancedNotice: View {
     @ObservedObject var store: NativeStore
     let chat: NativeConversation
     @StateObject private var data: NativeAdvancedStore
-    @State private var filter = ""
-    init(store: NativeStore, chat: NativeConversation) { self.store = store; self.chat = chat; _data = StateObject(wrappedValue: NativeAdvancedStore(owner: store)) }
-    var body: some View {
-        List {
-            Section {
-                Picker("Показать", selection: $filter) {
-                    Text("Все").tag(""); Text("Удалённые").tag("deleted"); Text("Изменённые").tag("edited"); Text("С медиа").tag("media")
-                }.disabled(data.busy)
-                NativeAdvancedNotice(data: data)
-                if data.hasMore { Button("Загрузить более ранние сообщения") { Task { await data.perform { try await data.loadMessages(chat: chat.id, filter: filter, earlier: true) } } }.disabled(data.busy) }
-            }
-            if !data.busy && data.error == nil && data.messages.isEmpty { Text("Сообщений по этому фильтру нет.").foregroundStyle(.secondary) }
-            ForEach(data.messages) { message in
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack { Text(message.sender.isEmpty ? "Сообщение" : message.sender).font(.headline); Spacer(); if message.deleted { Label("Удалено", systemImage: "trash").font(.caption).foregroundStyle(.red) } }
-                    if let reply = message.reply { Text("Ответ: " + reply).font(.caption).foregroundStyle(.secondary).padding(.leading, 8) }
-                    if !message.text.isEmpty { Text(message.text).textSelection(.enabled) }
-                    ForEach(Array(message.media.enumerated()), id: \.offset) { _, media in
-                        Button { Task { await data.perform { try await data.previewAttachment(media) } } } label: { Label("Открыть вложение: " + (media["type"] as? String ?? "файл"), systemImage: "paperclip") }.disabled(data.busy)
-                    }
-                    if !message.revisions.isEmpty {
-                        DisclosureGroup("История изменений (\(message.revisions.count))") {
-                            ForEach(Array(message.revisions.enumerated()), id: \.offset) { _, revision in
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(revision["text"] as? String ?? "").textSelection(.enabled)
-                                    Text(NativeAdvancedStore.date(revision["date"] as? String ?? "")).font(.caption).foregroundStyle(.secondary)
-                                }.padding(.vertical, 4)
-                            }
-                        }.font(.subheadline)
-                    }
-                    Text(NativeAdvancedStore.date(message.date) + (message.edited ? " · изменено" : "")).font(.caption).foregroundStyle(.secondary)
-                }.padding(.vertical, 5)
-            }
-        }.navigationTitle(chat.title).navigationBarTitleDisplayMode(.inline)
-            .task { await refresh() }.refreshable { await refresh() }
-            .onChange(of: filter) { _, _ in Task { await refresh() } }
-            .quickLookPreview($data.previewURL)
-            .onDisappear { data.clearPreviews() }
+    @State private var filter: String
+    @State private var query = ""
+    @State private var focus: Int?
+
+    init(store: NativeStore, chat: NativeConversation, selected: String) {
+        self.store = store
+        self.chat = chat
+        _filter = State(initialValue: selected)
+        _data = StateObject(wrappedValue: NativeAdvancedStore(owner: store))
     }
-    private func refresh() async { await data.perform { try await data.loadMessages(chat: chat.id, filter: filter) } }
+    private var results: [NativeArchivedMessage] {
+        guard !query.isEmpty else { return data.messages }
+        return data.messages.filter { row in
+            row.text.localizedCaseInsensitiveContains(query) ||
+                row.revisions.contains { ($0["text"] as? String ?? "").localizedCaseInsensitiveContains(query) }
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            NativeChatFilter(value: $filter).padding(.horizontal).padding(.bottom, 8).disabled(data.busy)
+            NativeAdvancedNotice(data: data)
+            ScrollView {
+                LazyVStack(spacing: 7) {
+                    if data.hasMore {
+                        Button("Показать более ранние") { Task { await refresh(earlier: true) } }
+                            .disabled(data.busy).font(.subheadline)
+                    }
+                    if !data.busy && data.error == nil && results.isEmpty {
+                        ContentUnavailableView("Сообщений нет", systemImage: "bubble.left",
+                            description: Text("Проверьте фильтр или измените поиск."))
+                    }
+                    ForEach(results) { message in
+                        NativeMessageBubble(message: message, data: data).id(message.id)
+                    }
+                }.padding().scrollTargetLayout()
+            }
+            .scrollPosition(id: $focus, anchor: .bottom)
+            .scrollDismissesKeyboard(.interactively)
+            .refreshable { await refresh() }
+            .background(Color(uiColor: .systemGroupedBackground))
+            Text("Архив · только просмотр").font(.caption).foregroundStyle(.secondary).padding(10)
+        }
+        .navigationTitle(chat.title).navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $query, prompt: "Искать по тексту и правкам")
+        .task(id: filter) { await refresh() }
+        .onChange(of: query) { _, _ in focus = results.last?.id }
+        .quickLookPreview($data.previewURL)
+        .onDisappear { data.clearPreviews() }
+        .onChange(of: store.authorized) { _, ok in
+            if !ok { data.clearPreviews(); data.messages = []; query = "" }
+        }
+    }
+    private func refresh(earlier: Bool = false) async {
+        guard store.authorized else { return }
+        await data.perform {
+            try await data.loadMessages(chat: chat.id, filter: filter, earlier: earlier)
+            if !store.authorized { data.messages = []; return }
+            if !earlier { focus = results.last?.id }
+        }
+    }
+}
+
+@MainActor private struct NativeMessageBubble: View {
+    let message: NativeArchivedMessage
+    @ObservedObject var data: NativeAdvancedStore
+    private var versions: [[String:Any]] {
+        message.revisions.filter { $0["event"] as? String != "delete" }
+    }
+    private var primary: Color { message.sent ? .white : .primary }
+    private var secondary: Color { message.sent ? .white.opacity(0.85) : .secondary }
+
+    var body: some View {
+        HStack {
+            if message.sent { Spacer(minLength: 32) }
+            VStack(alignment: .leading, spacing: 6) {
+                if let reply = message.reply { Text(reply).font(.caption).foregroundStyle(secondary) }
+                if !message.text.isEmpty { Text(message.text).textSelection(.enabled) }
+                if message.media.isEmpty && message.mediaState == "queued" {
+                    Text("Вложение ещё загружается").font(.callout.italic())
+                } else if message.media.isEmpty && message.mediaState == "remote" {
+                    Text("Копии нет. Проверьте вложение в боте.").font(.callout.italic())
+                } else if message.text.isEmpty && message.media.isEmpty {
+                    Text(message.deleted ? "Есть отметка об удалении, исходник недоступен." : "Без текста")
+                        .font(.callout.italic())
+                }
+                ForEach(Array(message.media.enumerated()), id: \.offset) { _, media in
+                    Button { Task { await data.perform { try await data.previewAttachment(media) } } } label: {
+                        Label("Открыть вложение", systemImage: "paperclip")
+                    }.disabled(data.busy).buttonStyle(.bordered)
+                }
+                if versions.count > 1 {
+                    DisclosureGroup("Версии · \(versions.count)") {
+                        ForEach(Array(versions.enumerated()), id: \.offset) { _, revision in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(NativeAdvancedStore.date(revision["date"] as? String ?? ""))
+                                    .font(.caption).foregroundStyle(secondary)
+                                Text(revision["text"] as? String ?? "").textSelection(.enabled)
+                            }.padding(.vertical, 4)
+                        }
+                    }.font(.subheadline).tint(primary)
+                }
+                if message.deleted {
+                    Label(message.removedAt.isEmpty ? "Удалено" : "Удалено · " + NativeAdvancedStore.date(message.removedAt),
+                          systemImage: "trash.fill").foregroundStyle(message.sent ? Color.white : .red).font(.caption.bold())
+                }
+                Text(NativeAdvancedStore.date(message.date) + (message.edited ? " · изменено" : ""))
+                    .font(.caption2).foregroundStyle(secondary)
+            }
+            .foregroundStyle(primary)
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .background(message.sent ? Color(red: 0.06, green: 0.37, blue: 0.8) : Color(uiColor: .secondarySystemGroupedBackground),
+                        in: UnevenRoundedRectangle(topLeadingRadius: 19, bottomLeadingRadius: message.sent ? 19 : 6,
+                                                   bottomTrailingRadius: message.sent ? 6 : 19, topTrailingRadius: 19))
+            if !message.sent { Spacer(minLength: 32) }
+        }.accessibilityElement(children: .contain)
+    }
 }
 
 @MainActor struct NativePCWorkspace: View {

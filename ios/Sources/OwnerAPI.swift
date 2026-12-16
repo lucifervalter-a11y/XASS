@@ -89,7 +89,15 @@ final class OwnerAPI: NSObject, OwnerService, URLSessionDataDelegate, @unchecked
         if validSession, let saved = saved { request.setValue("xass_pwa=" + saved.value, forHTTPHeaderField: "Cookie") }
         if let body = body {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+            var outgoing = body
+            if ["/api/mini/models/chat", "/api/mini/site/projects/publish"].contains(path), method == "POST" {
+                guard let proof = outgoing.removeValue(forKey: "action_proof") as? String,
+                      proof.hasPrefix("xna_"), proof.utf8.count <= 256,
+                      proof.range(of: #"\Axna_[a-zA-Z0-9_-]+\z"#, options: .regularExpression) != nil
+                else { throw OwnerAPIError.invalidResponse }
+                request.setValue(proof, forHTTPHeaderField: "X-XASS-Action-Proof")
+            }
+            request.httpBody = try JSONSerialization.data(withJSONObject: outgoing)
         }
         try Task.checkCancellation()
         let value: [String: Any] = try await withCheckedThrowingContinuation { completion in
@@ -103,6 +111,7 @@ final class OwnerAPI: NSObject, OwnerService, URLSessionDataDelegate, @unchecked
         return value
     }
     static func jsonRequestTimeout(path: String, method: String) -> TimeInterval {
+        if path == "/api/mini/models/chat" && method == "POST" { return 95 }
         let pattern = method == "POST" ? #"\A/api/mini/music/tracks/[1-9][0-9]*/enrichment(?:/confirm)?\z"# :
             method == "GET" ? #"\A/api/mini/music/tracks/[1-9][0-9]*/(?:timed-)?lyrics\z"# : #"(?!)"#
         return path.range(of: pattern, options: .regularExpression) != nil ? 25 : 12
@@ -155,7 +164,7 @@ final class OwnerAPI: NSObject, OwnerService, URLSessionDataDelegate, @unchecked
     }
 
     static func allowsUploadPath(_ path: String) -> Bool {
-        if isArtworkUploadPath(path) { return true }
+        if isArtworkUploadPath(path) || isProjectCoverPath(path) { return true }
         guard let parts = URLComponents(string: path), parts.scheme == nil, parts.host == nil, parts.fragment == nil,
               !parts.path.contains(".."), !parts.path.contains("\\"),
               !parts.path.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }),
@@ -173,6 +182,10 @@ final class OwnerAPI: NSObject, OwnerService, URLSessionDataDelegate, @unchecked
         return true
     }
 
+    static func isProjectCoverPath(_ path: String) -> Bool {
+        path.range(of: #"\A/api/mini/site/projects/[a-z0-9_-]{1,100}/cover\z"#, options: .regularExpression) != nil
+    }
+
     static func isArtworkUploadPath(_ path: String) -> Bool {
         guard let parts = URLComponents(string: path), parts.scheme == nil, parts.host == nil,
               parts.query == nil, parts.fragment == nil,
@@ -186,12 +199,16 @@ final class OwnerAPI: NSObject, OwnerService, URLSessionDataDelegate, @unchecked
 
     @MainActor func upload(_ path: String, data: Data, headers: [String: String]) async throws -> [String: Any] {
         let artworkUpload = Self.isArtworkUploadPath(path)
-        let maximum = artworkUpload ? 8 * 1024 * 1024 : Self.maxAssetBytes
+        let projectCover = Self.isProjectCoverPath(path)
+        let maximum = (artworkUpload || projectCover) ? 8 * 1024 * 1024 : Self.maxAssetBytes
         guard Self.allowsUploadPath(path), !data.isEmpty, data.count <= maximum else { throw OwnerAPIError.invalidResponse }
         let allowedHeaders: Set<String> = ["content-type", "x-xass-cipher", "x-xass-inner-type", "x-xass-action-proof"]
         guard Set(headers.keys.map { $0.lowercased() }).count == headers.count,
               headers.allSatisfy({ key, value in allowedHeaders.contains(key.lowercased()) && !value.isEmpty && value.utf8.count <= 200 && value.unicodeScalars.allSatisfy { (32...126).contains(Int($0.value)) } }) else { throw OwnerAPIError.invalidResponse }
         let contentType = headers.first { $0.key.lowercased() == "content-type" }?.value.lowercased()
+        guard !projectCover || (headers.count == 1 && contentType == "image/jpeg") else {
+            throw OwnerAPIError.invalidResponse
+        }
         guard !artworkUpload || (headers.count == 1 && ["image/jpeg", "image/png"].contains(contentType ?? "")) else {
             throw OwnerAPIError.invalidResponse
         }

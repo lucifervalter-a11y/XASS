@@ -132,6 +132,7 @@ class AgentAuthResult:
     source_name: str | None = None
     credential_id: int | None = None
     status_only: bool = False
+    source_type: str | None = None
 
 
 class PairingError(ValueError):
@@ -145,6 +146,7 @@ async def issue_pair_code(
     ttl_minutes: int = 15,
     code_length: int = 8,
     owner_e2e_public_jwk: object = None,
+    server_monitor: bool = False,
 ) -> PairCodeIssueResult:
     now = _now_utc()
     ttl = max(1, int(ttl_minutes))
@@ -174,6 +176,7 @@ async def issue_pair_code(
         code_hint=f"****-{_normalize_pair_code(code)[-4:]}",
         is_active=True,
         max_uses=1,
+        server_monitor=server_monitor,
         used_count=0,
         created_by_user_id=actor_user_id,
         expires_at=expires_at,
@@ -226,8 +229,10 @@ async def claim_pair_code_and_issue_key(
     e2e_public_jwk: object = None,
     status_only: bool = False,
 ) -> PairClaimResult:
-    if status_only and source_type != SourceType.CUSTOM:
-        raise PairingError("Status-only credentials require a CUSTOM source")
+    if status_only and source_type not in (SourceType.CUSTOM, SourceType.SERVER_AGENT):
+        raise PairingError("Unsupported status-only source")
+    if status_only and e2e_public_jwk is not None:
+        raise PairingError("Status-only devices do not receive data")
     normalized_code = _normalize_pair_code(pair_code)
     if not normalized_code:
         raise PairingError("Pair code is empty")
@@ -241,6 +246,7 @@ async def claim_pair_code_and_issue_key(
             update(AgentPairCode)
             .where(
                 AgentPairCode.code_hash == code_hash,
+                AgentPairCode.server_monitor.is_(bool(status_only and source_type == SourceType.SERVER_AGENT)),
                 AgentPairCode.is_active.is_(True),
                 AgentPairCode.expires_at > now,
                 AgentPairCode.used_count < AgentPairCode.max_uses,
@@ -338,4 +344,5 @@ async def authenticate_agent_api_key(
     await session.commit()
     return AgentAuthResult(
         mode="issued", source_name=credential.source_name, credential_id=credential.id, status_only=credential.status_only,
+        source_type=credential.source_type,
     )

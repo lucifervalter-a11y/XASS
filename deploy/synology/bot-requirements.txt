@@ -1,0 +1,4 @@
+# Add to the backend requirements for the isolated bot runtime and its tests.
+# Keep the offline intake image independent from these clients.
+discord.py[voice]==2.7.1
+aiohttp==3.14.5

@@ -23,6 +23,7 @@ from desktop_bridge import DesktopService, bind_runtime, config_lock, read_json,
 MAX_LINE = 96 * 1024
 MAX_OUTPUT = 512 * 1024
 HOST_SCHEMA = {
+    "host_link": {"operation", "packet"},
     "host_status": set(), "host_start": set(), "host_restart": set(), "host_stop": set(), "host_quit": set(),
     "host_archive_move": {"path", "copy", "confirmed"}, "host_archive_cancel": set(),
     "host_archive_cleanup": {"confirmed"},
@@ -170,12 +171,65 @@ class DesktopHost:
             return {"state": self.state, "pid": self.process.pid if self.process and self.process.poll() is None else self.external[0] if self.external else 0,
                     "recoveries": self.recovery_attempts, "job": dict(self.job)}
 
+    def link_exchange(self, operation, packet):
+        """Forward only XAIPS envelopes via the already-paired HTTPS origin.
+        No arbitrary requests, downloads, paths or PC keys exposed to WinUI.
+        """
+        import httpx
+        from urllib.parse import urlsplit
+
+        fields = {
+            "create": {"key"}, "join": {"room", "key"},
+            "leave": {"room", "ticket"}, "exchange": {"room", "ticket", "cursor", "seq", "box"},
+        }
+        if not isinstance(operation, str) or operation not in fields or not isinstance(packet, dict):
+            raise ValueError("Invalid link operation")
+        if not packet or set(packet) - fields[operation] or any(type(v) not in (int, str) for v in packet.values()):
+            raise ValueError("Invalid link packet")
+        config, base, factory = self.service._connection()
+        endpoint = urlsplit(base)
+        key = str(config.get("api_key") or "")
+        if (endpoint.scheme != "https" or not endpoint.hostname or endpoint.username is not None
+                or endpoint.query or endpoint.fragment or not key or len(key) > 256):
+            return {"status": 401}
+        try:
+            with factory(base, timeout=7, trust_env=config.get("trust_env_proxy") is True,
+                         follow_redirects=False) as client:
+                with client.stream("POST", base + "/agent/link/" + operation, json=packet,
+                                   headers={"X-API-Key": key}) as response:
+                    if response.status_code != 200:
+                        return {"status": response.status_code}
+                    content = bytearray()
+                    for part in response.iter_bytes(chunk_size=65536):
+                        if len(content) + len(part) > 420000:
+                            return {"status": 422}
+                        content.extend(part)
+                    result = json.loads(content)
+        except (httpx.HTTPError, OSError):
+            return {"status": 503}
+        except (ValueError, RecursionError):
+            return {"status": 422}
+        if not isinstance(result, dict) or result.get("ok") is not True:
+            return {"status": 422}
+        projected = {k: v for k, v in result.items() if k in {"key", "room", "ticket", "ack", "ttl"}
+                     and type(v) in (str, int) and len(str(v)) <= 100}
+        if operation == "exchange":
+            packets = result.get("packets")
+            if not isinstance(packets, list) or len(packets) > 4 or any(
+                not isinstance(p, dict) or set(p) != {"seq", "box"} or type(p["seq"]) is not int
+                or not isinstance(p["box"], str) or len(p["box"]) > 98304 for p in packets
+            ):
+                return {"status": 422}
+            projected["packets"] = packets
+        return {"status": 200, **projected}
+
     def request(self, action: str, request: dict):
         if action not in HOST_SCHEMA or set(request) - (HOST_SCHEMA[action] | {"id", "action", "version"}):
             raise ValueError("Unsupported host schema")
         if type(request.get("version", 1)) is not int or request.get("version", 1) != 1:
             raise ValueError("Unsupported version")
         if action == "host_status": return self.status()
+        if action == "host_link": return self.link_exchange(request.get("operation"), request.get("packet"))
         if action in {"host_restart", "host_stop", "host_archive_move", "host_archive_cleanup"}:
             from native_agent_identity import probe_agent, INCOMPATIBLE
             identity = probe_agent(self.data, self.source)

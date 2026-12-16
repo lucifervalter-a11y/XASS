@@ -40,13 +40,26 @@ class StatusAgentMetrics(BaseModel):
     thermal_state: Literal["nominal", "fair", "serious", "critical"] | None = None
 
 
+class MonitorMetrics(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
+
+    cpu_percent: float | None = Field(default=None, ge=0, le=100)
+    ram_used_percent: float | None = Field(default=None, ge=0, le=100)
+    disk_used_percent: float | None = Field(default=None, ge=0, le=100)
+    uptime_seconds: int | None = Field(default=None, ge=0, le=2**44)
+
+
 def status_only_heartbeat(payload: HeartbeatPayload) -> HeartbeatPayload:
     """Copy only the telemetry fields supported by the foreground status clients."""
-    if payload.source_type != SourceType.CUSTOM or payload.tags not in (["android"], ["macos"]):
+    if payload.source_type == SourceType.SERVER_AGENT and payload.tags == ["linux-server"]:
+        return HeartbeatPayload(source_type=SourceType.SERVER_AGENT, source_name=payload.source_name,
+            agent_distribution="status-only", tags=payload.tags,
+            metrics=MonitorMetrics.model_validate(payload.metrics).model_dump(exclude_none=True))
+    if payload.source_type != SourceType.CUSTOM or payload.tags not in (["android"], ["macos"], ["linux"]):
         raise ValueError("Invalid status agent platform")
     metrics = StatusAgentMetrics.model_validate(payload.metrics).model_dump(exclude_none=True)
-    if ("thermal_state" in metrics and payload.tags == ["android"]) or (
-        "battery_temperature_c" in metrics and payload.tags == ["macos"]
+    if ("thermal_state" in metrics and payload.tags != ["macos"]) or (
+        "battery_temperature_c" in metrics and payload.tags != ["android"]
     ):
         raise ValueError("Unsupported metric for this platform")
     return HeartbeatPayload(

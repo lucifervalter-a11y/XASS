@@ -1,0 +1,205 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Windows.Storage.Pickers;
+using Xass.Native.Services;
+
+namespace Xass.Native;
+
+public sealed partial class MainWindow
+{
+    private ExchangeSession? exchange;
+    private readonly TextBox exchangeCode = new() { PlaceholderText = "XXXXX XXXXX", Header = "Код второго устройства", MaxLength = 13 };
+    private readonly TextBox exchangeText = new() { PlaceholderText = "Сообщение", MaxLength = 4000 };
+    private readonly TextBlock exchangeState = DLabel("", 22), exchangeHint = DLabel(""), exchangeNumber = DLabel("", 34);
+    private readonly TextBlock exchangeFileName = DLabel(""), exchangeCaption = DLabel("");
+    private readonly ProgressBar exchangeProgress = new() { Maximum = 1 };
+    private readonly ListView exchangeLog = new() { SelectionMode = ListViewSelectionMode.None, MaxHeight = 270 };
+    private FrameworkElement exchangeStart = null!, exchangeCompare = null!, exchangeLive = null!, exchangeFile = null!;
+    private Button exchangeEnd = null!, exchangeTake = null!, exchangeSave = null!, exchangeOffer = null!;
+
+    private static Border StudioCard(UIElement content) => new() {
+        Style = (Style)Application.Current.Resources["XassCard"], Child = content
+    };
+    private Button StudioShortcut(string label, string tag) =>
+        DButton(label, () => { SelectDesktopPage(tag); return Task.CompletedTask; });
+
+    private void StudioSizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        if (StudioMusicTile == null || StudioOrbits == null) return;
+        bool compact = args.NewSize.Width < 605;
+        Grid.SetColumnSpan(StudioPairTile, compact ? 2 : 1);
+        Grid.SetColumn(StudioMusicTile, compact ? 0 : 1);
+        Grid.SetColumnSpan(StudioMusicTile, compact ? 2 : 1);
+        Grid.SetRow(StudioMusicTile, compact ? 1 : 0);
+        StudioOrbits.Visibility = args.NewSize.Width >= (compact ? 395 : 670) ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OpenExchange(object sender, RoutedEventArgs args) => SelectDesktopPage("exchange");
+    private async Task StudioWebAsync(string view)
+    {
+        if (view is not ("link" or "models")) return;
+        var result = await DesktopRequestAsync("desktop_miniapp");
+        if (!Uri.TryCreate(DValue(result, "url"), UriKind.Absolute, out var url) || url.Scheme != "https"
+            || url.UserInfo.Length != 0 || url.AbsolutePath != "/miniapp.php")
+            throw new InvalidOperationException("Проверьте HTTPS-адрес XASS в настройках подключения.");
+        var target = new UriBuilder(url) { Query = "standalone=1&view=" + view, Fragment = "" };
+        if (!await Windows.System.Launcher.LaunchUriAsync(target.Uri))
+            throw new InvalidOperationException("Не удалось открыть приложение в браузере.");
+    }
+
+    private void BuildExchangePanel()
+    {
+        var page = AddDesktopPage("exchange", "Обмен", Symbol.Switch);
+        exchangeState.FontWeight = exchangeNumber.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+        exchangeNumber.IsTextSelectionEnabled = true;
+        exchangeEnd = DButton("Завершить", () => { EndExchange(); return Task.CompletedTask; });
+        exchangeStart = StudioCard(DStack(
+            DLabel("Первое устройство", 21),
+            DLabel("Откройте «Обмен» в том же аккаунте на другом устройстве. Код действует две минуты."),
+            DButton("Создать код", () => BeginExchangeAsync(null)), exchangeCode,
+            DButton("Подключиться", () => BeginExchangeAsync(exchangeCode.Text))));
+        exchangeCompare = DActions(
+            DButton("Цифры совпадают", () => { exchange?.Confirm(); return Task.CompletedTask; }),
+            DButton("Не совпадают", () => { EndExchange(); return Task.CompletedTask; }));
+        page.Children.Add(StudioCard(DStack(exchangeState, exchangeHint, exchangeNumber, exchangeCompare, exchangeEnd)));
+        page.Children.Add(exchangeStart);
+        exchangeTake = DButton("Принять", () => { exchange?.AcceptFile(); return Task.CompletedTask; });
+        exchangeSave = DButton("Сохранить как…", SaveExchangeAsync);
+        exchangeOffer = DButton("Выбрать файл", OfferExchangeAsync);
+        exchangeFile = DStack(exchangeFileName, exchangeCaption, exchangeProgress,
+            DActions(exchangeTake, exchangeSave, DButton("Закрыть передачу", () => {
+                exchange?.CancelFile(); return Task.CompletedTask;
+            })));
+        exchangeText.KeyDown += (_, e) => {
+            if (e.Key == Windows.System.VirtualKey.Enter) { e.Handled = true; WriteExchange(); }
+        };
+        exchangeLive = StudioCard(DStack(exchangeFile, exchangeLog, exchangeText,
+            DActions(DButton("Отправить", () => { WriteExchange(); return Task.CompletedTask; }), exchangeOffer)));
+        page.Children.Add(exchangeLive);
+        page.Children.Add(StudioCard(DStack(DLabel("Показ экрана", 21),
+            DLabel("Для прямой трансляции откройте веб-сеанс на обоих устройствах. Вы сами выбираете окно. Без звука и удалённого управления."),
+            DButton("Открыть в браузере ↗", () => StudioWebAsync("link")))));
+        page.Children.Add(DLabel("При выходе из раздела все сообщения и несохранённые файлы исчезнут."));
+        DrawExchange();
+    }
+
+    private Task BeginExchangeAsync(string? code)
+    {
+        if (exchange is { Phase: not "finished" }) return Task.CompletedTask;
+        if (!NativeRuntimeMode.AllowBackgroundServices)
+            throw new InvalidOperationException("В изолированном режиме обмен недоступен.");
+        var link = new ExchangeSession((op, packet) => DesktopHostRequestAsync(new {
+            action = "host_link", operation = op, packet
+        }));
+        exchange = link;
+        exchangeCode.Text = "";
+        link.Changed = () => { if (!closed && ReferenceEquals(exchange, link)) DrawExchange(); };
+        link.Message = (value, mine) => {
+            if (closed || !ReferenceEquals(exchange, link)) return;
+            var message = DLabel((mine ? "Вы   ·   " : "Устройство   ·   ") + value, 15);
+            message.IsTextSelectionEnabled = true;
+            message.MaxWidth = 640;
+            exchangeLog.Items.Add(message);
+            if (exchangeLog.Items.Count > 100) exchangeLog.Items.RemoveAt(0);
+            exchangeLog.ScrollIntoView(message);
+        };
+        DrawExchange();
+        _ = link.RunAsync(code);
+        return Task.CompletedTask;
+    }
+
+    private void EndExchange()
+    {
+        exchange?.End();
+        exchange = null;
+        if (exchangeStart != null) DrawExchange();
+        exchangeCode.Text = "";
+    }
+
+    private void WriteExchange()
+    {
+        if (exchange?.Write(exchangeText.Text) == true) exchangeText.Text = "";
+    }
+
+    private void DrawExchange()
+    {
+        static Visibility Show(bool ready) => ready ? Visibility.Visible : Visibility.Collapsed;
+        string phase = exchange?.Phase ?? "finished";
+        exchangeState.Text = phase switch {
+            "starting" => "Подключаемся…", "waiting" => "Код подключения",
+            "compare" => "Сверьте цифры", "live" => "Устройства связаны · XAIPS",
+            _ => "Между вашими устройствами"
+        };
+        exchangeHint.Text = exchange?.Note is { Length: > 0 } note ? note : phase switch {
+            "waiting" => "Введите код на другом устройстве.",
+            "compare" when exchange?.Accepted == true => "Дождитесь подтверждения на другом устройстве.",
+            "compare" => "Подтвердите совпадение цифр на обоих экранах.",
+            "live" => "Сообщения и файлы до 32 МБ. Ключи действуют до завершения обмена.",
+            _ => "Сквозное шифрование · XAIPS/1"
+        };
+        exchangeNumber.Text = phase == "waiting" ? exchange!.Room.Insert(5, " ") :
+            phase == "compare" ? exchange!.Verification : "";
+        exchangeNumber.Visibility = Show(exchangeNumber.Text.Length > 0);
+        exchangeCompare.Visibility = Show(phase == "compare" && exchange?.Accepted == false);
+        exchangeEnd.Visibility = Show(phase != "finished");
+        exchangeStart.Visibility = Show(phase == "finished");
+        exchangeLive.Visibility = Show(phase == "live");
+        if (phase == "finished") { exchangeText.Text = ""; exchangeLog.Items.Clear(); }
+        var item = exchange?.File;
+        exchangeFile.Visibility = Show(item != null);
+        exchangeOffer.Visibility = Show(item == null);
+        exchangeFileName.Text = item?.Name ?? "";
+        if (item == null) return;
+        exchangeCaption.Text = (item.Phase switch {
+            "waiting" => "Ждём подтверждения", "offered" => "Входящий файл",
+            "sending" => "Отправляем", "receiving" => "Получаем", "checking" => "Проверка у получателя",
+            "received" => "Проверено · сохраните файл", "done" => "Доставлено и проверено", _ => ""
+        }) + $"   ·   {item.Size:N0} байт";
+        exchangeProgress.Value = (double)item.Position / item.Size;
+        exchangeTake.Visibility = Show(item.Phase == "offered");
+        exchangeSave.Visibility = Show(item.Phase == "received");
+    }
+
+    private async Task OfferExchangeAsync()
+    {
+        var link = exchange;
+        if (link?.Phase != "live" || link.File != null) return;
+        var picker = new FileOpenPicker();
+        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
+        picker.FileTypeFilter.Add("*");
+        var file = await picker.PickSingleFileAsync();
+        if (file == null || !ReferenceEquals(exchange, link)) return;
+        await using var input = await file.OpenStreamForReadAsync();
+        if (input.Length is < 1 or > ExchangeSession.Limit)
+            throw new InvalidOperationException("Выберите непустой файл до 32 МБ.");
+        byte[] bytes = new byte[checked((int)input.Length)];
+        await input.ReadExactlyAsync(bytes, lifetime.Token);
+        if (!ReferenceEquals(exchange, link)) { CryptographicOperations.ZeroMemory(bytes); return; }
+        link.Offer(file.Name, bytes);
+    }
+
+    private async Task SaveExchangeAsync()
+    {
+        var link = exchange;
+        if (link?.File is not { Phase: "received" } item) return;
+        var picker = new FolderPicker();
+        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
+        picker.FileTypeFilter.Add("*");
+        var folder = await picker.PickSingleFolderAsync();
+        if (folder == null || !ReferenceEquals(exchange, link)) return;
+        byte[] bytes = link.CopyDownload(item.Id);
+        try {
+            // Never replace an existing file or execute an incoming attachment.
+            string ext = Path.GetExtension(item.Name).ToLowerInvariant();
+            bool safe = ext is ".png" or ".jpg" or ".jpeg" or ".webp" or ".gif" or ".pdf" or ".txt" or ".mp3"
+                or ".mp4" or ".zip" or ".flac" or ".m4a" or ".wav" or ".mov" or ".docx" or ".xlsx" or ".heic";
+            string name = safe ? item.Name : item.Name + ".bin";
+            var file = await folder.CreateFileAsync(name, Windows.Storage.CreationCollisionOption.GenerateUniqueName);
+            await Windows.Storage.FileIO.WriteBytesAsync(file, bytes);
+            if (link.File?.Id == item.Id) link.CancelFile();
+            DesktopNotice("Сохранено: " + file.Name + (safe ? "" : " · добавлено безопасное расширение .bin"));
+        } finally { CryptographicOperations.ZeroMemory(bytes); }
+    }
+}

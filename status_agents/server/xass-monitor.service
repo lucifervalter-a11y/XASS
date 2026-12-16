@@ -1,0 +1,16 @@
+[Unit]
+Description=XASS server availability and resource usage
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -I %h/xass_monitor.py run
+Restart=on-failure
+RestartPreventExitStatus=2
+RestartSec=20
+NoNewPrivileges=true
+UMask=0077
+
+[Install]
+WantedBy=default.target

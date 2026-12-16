@@ -1,0 +1,45 @@
+name: XASS 0.22 Apple preview
+on:
+  push:
+    branches: ['preview/xass-0.22.0']
+    paths:
+      - '.github/workflows/apple-preview.yml'
+      - 'ios/**'
+      - 'status_agents/macos/**'
+      - 'scripts/build_apple_preview.sh'
+      - 'assets/xass-app-icon-source.png'
+permissions:
+  contents: read
+concurrency:
+  group: xass-apple-022-preview
+  cancel-in-progress: true
+jobs:
+  preview:
+    if: github.repository == 'lucifervalter-a11y/XASS' && github.event.repository.private == false
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /ios/
+            /status_agents/macos/
+            /scripts/build_apple_preview.sh
+            /assets/xass-app-icon-source.png
+      - name: Prepare project generator
+        run: command -v xcodegen || brew install xcodegen
+      - name: Test clients and verify app and widget identities
+        run: bash scripts/build_apple_preview.sh
+      - name: Save tested unsigned builds for this run
+        uses: actions/upload-artifact@v4
+        with:
+          name: XASS-0.22.0-apple-preview
+          if-no-files-found: error
+          retention-days: 5
+          compression-level: 0
+          path: |
+            artifacts/Apple-*/XASS-0.22.0-unsigned.ipa
+            artifacts/Apple-*/XASS-0.22.0-local-macOS.zip
+            artifacts/Apple-*/SHA256SUMS

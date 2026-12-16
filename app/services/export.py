@@ -1,4 +1,5 @@
 import csv
+import secrets
 from datetime import datetime
 from pathlib import Path
 
@@ -12,16 +13,19 @@ async def export_messages_csv(
     session: AsyncSession,
     export_root: str,
     *,
+    connection_ids: list[str],
     limit: int = 5000,
 ) -> Path:
-    result = await session.scalars(select(MessageLog).order_by(MessageLog.id.desc()).limit(limit))
+    result = await session.scalars(select(MessageLog).where(
+        MessageLog.business_connection_id.in_(connection_ids)
+    ).order_by(MessageLog.id.desc()).limit(limit))
     rows = list(result)
 
     ts = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
-    path = Path(export_root) / f"messages_export_{ts}.csv"
+    path = Path(export_root) / f"messages_export_{ts}_{secrets.token_hex(8)}.csv"
     path.parent.mkdir(parents=True, exist_ok=True)
 
-    with path.open("w", encoding="utf-8", newline="") as handle:
+    with path.open("x", encoding="utf-8", newline="") as handle:
         writer = csv.writer(handle)
         writer.writerow(
             [
@@ -49,7 +53,8 @@ async def export_messages_csv(
                     row.message_date.isoformat() if row.message_date else "",
                     row.edited_at.isoformat() if row.edited_at else "",
                     row.deleted,
-                    row.text_content or "",
+                    ("'" if (row.text_content or "").lstrip().startswith(("=", "+", "-", "@")) else "")
+                    + (row.text_content or ""),
                 ]
             )
     return path

@@ -5,6 +5,31 @@ const vm = require('node:vm');
 const path = require('node:path');
 const transport = require('../assets/miniapp-network.js');
 
+test('Telegram ready works without color support and remains compatible with delayed SDK load', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'miniapp.php'), 'utf8');
+  const source = html.slice(html.indexOf('function readyTelegram()'), html.indexOf('const esc=value'));
+  assert.match(source, /function readyTelegram/);
+  for (const [version, colors] of [[6.0, []], [6.1, ['bg_color', '#000000']], [7.0, ['#000000', '#000000']]]) {
+    const calls = [];
+    const sdk = {
+      ready: () => calls.push('ready'), expand: () => calls.push('expand'),
+      isVersionAtLeast: min => version >= Number(min),
+      setHeaderColor: color => calls.push(color), setBackgroundColor: color => calls.push(color)
+    };
+    const window = {};
+    const document = {querySelector: () => ({addEventListener: (event, f) => {
+      assert.equal(event, 'load');
+      window.Telegram = {WebApp: sdk};
+      f();
+    }})};
+    vm.runInNewContext(source, {tg: null, document, window});
+    assert.deepEqual(calls, ['ready', 'expand', ...colors]);
+    calls.length = 0;
+    vm.runInNewContext(source, {tg: sdk, window});
+    assert.deepEqual(calls, ['ready', 'expand', ...colors]);
+  }
+});
+
 test('proxy envelope and HTTP errors retain useful status without leaking gateway HTML', async t => {
   t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({_s:403,_b:JSON.stringify({ok:false,detail:'Owner only'})})));
   const forbidden = await transport.json('/api', {envelope:true});

@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 
 @MainActor struct NativeWorkspaceMessage: View {
     @ObservedObject var workspace: NativeWorkspaceStore
@@ -19,6 +20,8 @@ import SwiftUI
 @MainActor struct NativeHomeView: View {
     @ObservedObject var store: NativeStore
     @ObservedObject var workspace: NativeWorkspaceStore
+    @State private var modelsOpen = false
+    @State private var exchangeOpen = false
     private var metrics: [String: Any] { workspace.dashboard["metrics"] as? [String: Any] ?? [:] }
     private var systems: [String: Any] { workspace.dashboard["system_status"] as? [String: Any] ?? [:] }
     var body: some View {
@@ -36,6 +39,16 @@ import SwiftUI
                 if !store.authorized { NativeLoginPrompt(store: store) }
                 NativeWorkspaceMessage(workspace: workspace)
                 if store.authorized {
+                    Section {
+                        NativeStudioDeck(store: store, exchangeOpen: $exchangeOpen, modelsOpen: $modelsOpen)
+                            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                            .listRowBackground(Color.clear)
+                    }
+                    Section {
+                        NavigationLink { NativeConversationsView(store: store) } label: {
+                            Label("Архив переписок", systemImage: "bubble.left.and.bubble.right.fill")
+                        }.accessibilityIdentifier("nativeHomeArchive")
+                    }
                     Section("Система") {
                         health("Сервер", key: "backend", icon: "server.rack")
                         health("База данных", key: "database", icon: "externaldrive")
@@ -74,6 +87,8 @@ import SwiftUI
                     }
                 }
             }.navigationTitle("Главная").scrollContentBackground(.hidden).background(XASSStyle.background)
+                .navigationDestination(isPresented: $exchangeOpen) { NativeExchangeView(store: store) }
+                .navigationDestination(isPresented: $modelsOpen) { NativeModelsChat(store: store) }
                 .refreshable { await workspace.load("home"); await store.refresh() }
                 .task(id: store.authorized) { if store.authorized { await workspace.load("home") } }
         }
@@ -103,6 +118,67 @@ import SwiftUI
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(title): \(Int(value))%")
+    }
+}
+
+@MainActor private struct NativeStudioDeck: View {
+    @ObservedObject var store: NativeStore
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Binding var exchangeOpen: Bool
+    @Binding var modelsOpen: Bool
+    private var layout: AnyLayout {
+        typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
+    }
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Button { exchangeOpen = true } label: {
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 9) {
+                        Label("XAIPS", systemImage: "lock.fill").font(.caption.bold()).tracking(1).opacity(0.82)
+                        Text("Обмен").font(.title.bold())
+                        Text("Файлы и сообщения").font(.subheadline).foregroundStyle(.white.opacity(0.86))
+                        Label("Связать", systemImage: "plus").font(.subheadline.bold()).padding(.vertical, 9)
+                            .padding(.horizontal, 15).background(.white, in: Capsule()).foregroundStyle(.indigo).padding(.top, 6)
+                    }
+                    Spacer(minLength: 0)
+                    if !typeSize.isAccessibilitySize {
+                        ZStack {
+                            ForEach([80, 110, 142, 176], id: \.self) { width in
+                                Circle().stroke(.white.opacity(0.15)).frame(width: CGFloat(width))
+                            }
+                            Circle().fill(.ultraThinMaterial).frame(width: 80)
+                            Image(systemName: "laptopcomputer.and.iphone").font(.system(size: 33))
+                        }.frame(width: 88, height: 118)
+                    }
+                }.padding(21).frame(maxWidth: .infinity, alignment: .leading)
+                .background(LinearGradient(colors: [Color(red: 0.075, green: 0.17, blue: 0.34), .blue.opacity(0.7), .indigo],
+                                           startPoint: .topLeading, endPoint: .bottomTrailing))
+                .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+            }.accessibilityIdentifier("nativeHomeExchange")
+            layout {
+                Button { modelsOpen = true } label: {
+                    tile("Модели ИИ", hint: "Ollama и Hermes", image: "sparkles", color: .purple)
+                }.accessibilityIdentifier("nativeHomeModels")
+                if let track = store.currentTrack {
+                    Button { store.showPlayer = true } label: {
+                        tile("Музыка", hint: track.title, image: "waveform", color: .pink)
+                    }.accessibilityIdentifier("nativeHomeCurrent")
+                }
+            }
+        }
+        .foregroundStyle(.white).buttonStyle(.plain)
+    }
+
+    private func tile(_ title: String, hint: String, image: String, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Image(systemName: image).font(.title3).padding(.bottom, 10)
+            Text(title).font(.headline)
+            Text(hint).font(.footnote).lineLimit(1).foregroundStyle(.white.opacity(0.8))
+        }
+        .padding(18).frame(maxWidth: .infinity, alignment: .leading)
+        .background(LinearGradient(colors: [color.opacity(0.52), color.opacity(0.22)], startPoint: .topTrailing,
+                                   endPoint: .bottomLeading), in: RoundedRectangle(cornerRadius: 22))
     }
 }
 
@@ -409,6 +485,15 @@ private struct NativeDiagnosticEventRow: View {
                         if workspace.projects.isEmpty { Text("Добавьте первый проект.").foregroundStyle(.secondary) }
                         if workspace.canEdit { Button { editProject = NativeSiteProject() } label: { Label("Добавить проект", systemImage: "plus") } }
                     }
+                    if workspace.canEdit && workspace.site["publication_available"] as? Bool == true {
+                        Section {
+                            NavigationLink {
+                                NativePublishProjects(store: store, workspace: workspace)
+                            } label: { Label("Проверить и опубликовать", systemImage: "globe") }
+                        } footer: {
+                            Text("Сохранение меняет черновик. На главной и в разделе «Проекты» изменения появятся только после публикации.")
+                        }
+                    }
                 }
             }.navigationTitle("Сайт").scrollContentBackground(.hidden).background(XASSStyle.background)
                 .task(id: store.authorized) { if store.authorized { await workspace.load("site") } }
@@ -462,6 +547,9 @@ private struct NativeDiagnosticEventRow: View {
 @MainActor struct NativeSiteProjectEditor: View {
     @ObservedObject var workspace: NativeWorkspaceStore
     @State private var project: NativeSiteProject
+    @State private var photo: PhotosPickerItem?
+    @State private var cover: Data?
+    @State private var processing = false
     @Environment(\.dismiss) private var dismiss
     init(workspace: NativeWorkspaceStore, initial: NativeSiteProject) { self.workspace = workspace; _project = State(initialValue: initial) }
     var body: some View {
@@ -485,13 +573,48 @@ private struct NativeDiagnosticEventRow: View {
                     Stepper("Окончание: \(project.yearTo)", value: $project.yearTo, in: 1970...2100)
                 }
                 Section("Обложка") {
+                    PhotosPicker(selection: $photo, matching: .images, preferredItemEncoding: .automatic) {
+                        Label(cover == nil ? "Выбрать в Фото" : "Заменить изображение", systemImage: "photo")
+                    }.disabled(processing || workspace.saving)
+                    if processing { ProgressView("Подготовка обложки…") }
+                    if let imageData = cover, let image = UIImage(data: imageData) {
+                        Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 180)
+                            .clipShape(RoundedRectangle(cornerRadius: 16))
+                        Button("Снять выбор") { photo = nil; cover = nil }
+                    }
                     Picker("Тип", selection: $project.coverType) { Text("Изображение").tag("image"); Text("Видео").tag("video") }
+                        .disabled(cover != nil)
                     TextField("Ссылка на обложку", text: $project.coverSource).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .disabled(cover != nil)
                 }
             }.navigationTitle(project.id.isEmpty ? "Новый проект" : "Изменить проект").navigationBarTitleDisplayMode(.inline)
+                .task(id: photo) {
+                    guard let photo else { return }
+                    processing = true; cover = nil
+                    defer { processing = false }
+                    do {
+                        guard let raw = try await photo.loadTransferable(type: Data.self) else { throw OwnerAPIError.invalidResponse }
+                        let jpeg = try await Task.detached(priority: .userInitiated) {
+                            try NativeArtworkUploadPolicy.normalizedJPEG(raw)
+                        }.value
+                        try Task.checkCancellation()
+                        cover = jpeg; workspace.error = nil
+                    } catch is CancellationError {} catch { workspace.error = error.localizedDescription }
+                }
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() }.disabled(workspace.saving) }
-                    ToolbarItem(placement: .confirmationAction) { Button("Сохранить") { Task { if await workspace.saveProject(project) { dismiss() } } }.disabled(workspace.saving || project.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || project.yearTo < project.yearFrom) }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Сохранить") {
+                            Task {
+                                guard let id = await workspace.saveProjectDraft(project) else { return }
+                                project.id = id
+                                if let cover {
+                                    guard await workspace.saveProjectCover(id: id, data: cover) else { return }
+                                }
+                                dismiss()
+                            }
+                        }.disabled(workspace.saving || processing || project.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || project.yearTo < project.yearFrom)
+                    }
                 }
         }.interactiveDismissDisabled(workspace.saving)
     }

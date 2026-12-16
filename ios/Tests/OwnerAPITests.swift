@@ -270,6 +270,31 @@ final class OwnerAPITests: XCTestCase {
         ] { XCTAssertFalse(OwnerAPI.allowsUploadPath(path), path) }
     }
 
+    @MainActor func testProjectCoverUploadIsJPEGPostAndScopedToOneProject() async throws {
+        OwnerHTTPFixture.requests = []
+        OwnerHTTPFixture.reply = { _ in
+            (200, ["Content-Type": "application/json"], Data(#"{"_s":200,"_b":"{\"ok\":true,\"projects\":[]}"}"#.utf8))
+        }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [OwnerHTTPFixture.self]
+        let api = OwnerAPI(origin: try ServerOrigin("https://native-api-fixture.invalid"), configuration: config,
+                           savedSession: { SavedSession(value: "fixture-session", expires: Date().addingTimeInterval(60)) })
+        defer { api.invalidate() }
+        let path = "/api/mini/site/projects/waevue-cfd/cover"
+        let data = Data([0xff, 0xd8, 0xff, 0xd9])
+        _ = try await api.upload(path, data: data, headers: ["Content-Type": "image/jpeg"])
+        XCTAssertEqual(OwnerHTTPFixture.requests.last?.httpMethod, "POST")
+        for invalid in [path + "?next=1", path + "#", path + "\n", path.replacingOccurrences(of: "waevue-cfd", with: "../x"),
+                        path.replacingOccurrences(of: "waevue-cfd", with: "x%2Fy")] {
+            XCTAssertFalse(OwnerAPI.allowsUploadPath(invalid))
+        }
+        do {
+            _ = try await api.upload(path, data: data, headers: ["Content-Type": "text/html"])
+            XCTFail("Unexpected content type accepted")
+        } catch { }
+        XCTAssertEqual(OwnerHTTPFixture.requests.count, 1)
+    }
+
     @MainActor func testArtworkUploadUsesOwnerOnlyPutContract() async throws {
         OwnerHTTPFixture.requests = []
         OwnerHTTPFixture.reply = { _ in

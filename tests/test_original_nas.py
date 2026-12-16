@@ -1,0 +1,348 @@
+"""Synthetic full-stack check. Never load a real bot token or contact Telegram."""
+import base64
+import asyncio
+import hashlib
+import json
+import os
+from pathlib import Path
+import tempfile
+import time
+import unittest
+from unittest.mock import AsyncMock, patch
+from urllib.parse import urlencode
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+import httpx
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from app.config import Settings
+from app.bot_api import TelegramApiError
+from app.db import Base, get_session, register_models
+from app.models import AppConfig, BusinessConnection, MessageLog
+from app.services import miniapp, owner_archive
+from app.services.inbox_worker import PersonalWorker
+from app.services.original_panel import OwnerPanel
+from app.services.worker_status import snapshot
+from deploy.synology.original_site import application
+
+
+def auth(private, user=101, bot=99999, stamp=None, **extra):
+    fields = {"user":json.dumps({"id":user, "first_name":"Тест"}, ensure_ascii=False),
+              "auth_date":str(stamp or int(time.time())), "query_id":"test+01", **extra}
+    check = f"{bot}:WebAppData\n"+"\n".join(f"{key}={fields[key]}" for key in sorted(fields))
+    fields.update(signature=base64.urlsafe_b64encode(private.sign(check.encode())).decode().rstrip("="),
+                  hash="0"*64)
+    return urlencode(fields)
+
+
+class OriginalTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        self.root = Path(td.name)
+        self.engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        register_models()
+        async with self.engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        self.db = async_sessionmaker(self.engine, expire_on_commit=False)
+        self.addAsyncCleanup(self.engine.dispose)
+        self.private = Ed25519PrivateKey.generate()
+        self.enterContext(patch.object(miniapp,"PRODUCTION_KEY",self.private.public_key()))
+        self.api = AsyncMock()
+        self.now = int(time.time()) - 25
+        self.cfg = Settings(_env_file=None, owner_user_id=101, bot_token="99999:fake_only",
+            telegram_bot_username="xass_bot", authorized_user_ids=[], admin_user_ids=[],
+            media_root=str(self.root/"media"), music_root=str(self.root/"music"))
+        self.panel = OwnerPanel(self.cfg, self.api)
+        self.worker = PersonalWorker(self.cfg, self.api, self.db, started=self.now-2, panel=self.panel)
+        self.addAsyncCleanup(self.worker.close)
+        self.addAsyncCleanup(self.panel.close)
+        async with self.db() as session:
+            session.add(AppConfig(id=1, save_mode="SAVE_FULL"))
+            session.add_all([BusinessConnection(user_id=x, user_chat_id=x, connection_id=c, is_enabled=True)
+                             for x,c in [(101,"a"),(202,"b")]])
+            await session.commit()
+        self.api.get_business_connection.side_effect = lambda cid: {
+            "id":cid,"user":{"id":101},"user_chat_id":101,"is_enabled":True}
+
+    async def consume(self, seq, txt, who=101, old=False, kind="private"):
+        async with self.db() as session:
+            await self.worker.handle_update(session, {"update_id":seq,"message":{
+                "chat":{"id":who,"type":kind}, "from":{"id":who}, "text":txt,"message_id":seq,
+                "date":self.now-10 if old else self.now}})
+
+    async def test_owner_panel_private_single(self):
+        await self.panel.register()
+        self.assertEqual(self.api.set_my_commands.call_args.kwargs["scope"],{"type":"chat","chat_id":101})
+        await self.consume(1,"/start",old=True)
+        await self.consume(2,"/start",kind="group")
+        await self.consume(3,"/start",who=202)
+        await self.consume(4,"/start@other")
+        self.api.send_message.assert_not_called()
+        await self.consume(5,"/start")
+        await self.consume(5,"/start")
+        self.api.send_message.assert_called_once()
+        call = self.api.send_message.call_args
+        self.assertIn("Панель управления",call.args[1])
+        self.assertEqual(call.kwargs["reply_markup"]["inline_keyboard"][0][0]["web_app"]["url"],
+                         "https://redvps.site/miniapp.php")
+        await self.consume(6,"/help")
+        self.assertIn("Команды бота",self.api.send_message.call_args.args[1])
+        await self.consume(7,"/music")
+        self.assertIn("?view=music",str(self.api.send_message.call_args.kwargs))
+        await self.consume(8,"/webapp")
+        self.assertIn("web_app",str(self.api.send_message.call_args.kwargs))
+        await self.consume(9,"/changes")
+        self.assertIn("изменени",self.api.send_message.call_args.args[1].lower())
+
+    def signed(self, **kw):
+        return auth(self.private,**kw)
+
+    async def test_studio_links_are_owner_only_and_quiet(self):
+        for i, name in enumerate(("link", "models"), 100):
+            await self.consume(i, "/" + name, who=202)
+            self.api.send_message.assert_not_called()
+        for i, name in enumerate(("link", "models"), 200):
+            await self.consume(i, "/" + name)
+            call = self.api.send_message.call_args
+            self.assertTrue(call.kwargs["disable_notification"])
+            self.assertTrue(call.kwargs["protect_content"])
+            self.assertEqual(call.kwargs["reply_markup"]["inline_keyboard"][0][0]["web_app"]["url"],
+                             "https://redvps.site/miniapp.php?view=" + name)
+        await self.consume(202, "/tools")
+        self.assertIn("panel:profile", str(self.api.send_message.call_args.kwargs))
+
+    async def test_only_paired_devices_after_restore(self):
+        from app.models import AgentCredential, HeartbeatSource
+        from app.services.heartbeat import device_lists
+        nas = self.cfg.model_copy(update={"telegram_mini_bot_id":99999,"agent_api_key_enabled":False})
+        async with self.db() as session:
+            for idx, (name, who, active) in enumerate((
+                ("new", 101, True), ("other", 202, True), ("revoked", 101, False), ("old", None, False)
+            )):
+                session.add(HeartbeatSource(source_name=name, source_type="PC_AGENT", is_online=True,
+                                            last_payload={"now_playing":"private-" + name}))
+                if who:
+                    session.add(AgentCredential(source_name=name, source_type="PC_AGENT", key_hint="fake",
+                        created_by_user_id=who, is_active=active, api_key_hash=str(idx) * 64))
+            await session.commit()
+            devices, old = await device_lists(session,nas,include_history=True)
+            self.assertEqual([x.source_name for x in devices], ["new"])
+            self.assertEqual(len(old), 3)
+            self.assertEqual((await device_lists(session,nas))[1], [])
+            self.assertEqual([x.source_name for x in await self.panel._device_list(session)], ["new"])
+            self.assertIn("private-new", await self.panel._latest_pc_activity_line(session))
+            self.assertEqual(len((await device_lists(session,self.cfg))[0]), 4)
+
+    async def test_ai_shortcuts_never_relay_private_command(self):
+        await self.consume(300, "/ai test-unforwarded", who=202)
+        self.api.send_message.assert_not_called()
+        for i, cmd in enumerate(("/ai", "/hermes"), 301):
+            await self.consume(i, cmd + " test-unforwarded")
+            call = self.api.send_message.call_args
+            self.assertTrue(call.kwargs["protect_content"])
+            self.assertNotIn("test-unforwarded", str(call))
+            self.assertIn("?view=archive", str(call))
+            self.assertIn("?view=models", str(call))
+
+    async def test_partial_registration_rate_limit_retries_only_missing_step(self):
+        self.api.set_my_commands.side_effect = [TelegramApiError("not-for-log", error_code=429,
+                                                               retry_after=120), True]
+        with self.assertLogs("app.services.original_panel") as logs:
+            self.assertFalse(await self.panel.register())
+        self.assertNotIn("not-for-log", str(logs.output))
+        self.assertGreater(self.panel._defer_until, time.monotonic() + 115)
+        self.assertFalse(await self.panel.register())
+        self.api.set_my_commands.assert_awaited_once()
+        self.panel._defer_until = 0
+        await asyncio.gather(*(self.panel.ensure_registered(asyncio.Event()) for _ in range(3)))
+        self.api.set_chat_menu_button.assert_awaited_once()
+        self.assertEqual(self.api.set_my_commands.await_count, 2)
+        self.api.send_message.assert_not_called()
+
+    async def test_menu_requires_positive_confirmation_and_exposes_only_counts(self):
+        from deploy.synology.status import payload
+        self.api.set_chat_menu_button.side_effect = [False, True]
+        self.api.set_my_commands.side_effect = [False, True]
+        for ready, commands, retries in ((0, 0, 1), (1, 0, 2), (1, 1, 2)):
+            self.panel._defer_until = 0
+            self.assertEqual(await self.panel.register(), bool(commands))
+            counts = dict(menu_ready=ready, commands_ready=commands, menu_retries=retries)
+            self.assertEqual(self.panel.registration_metrics, counts)
+            event = payload("online", **counts, skip_duplicate=1, skip_unknown=2, skip_connection="not an int")
+            self.assertEqual({key: event[key] for key in counts}, counts)
+            self.assertEqual(event["skip_duplicate"], 1)
+            self.assertNotIn("skip_unknown", event)
+            self.assertNotIn("skip_connection", event)
+        self.assertEqual(self.api.set_chat_menu_button.await_count, 2)
+        self.assertEqual(self.api.set_my_commands.await_count, 2)
+        self.api.send_message.assert_not_called()
+
+    async def test_menu_retry_cancellable(self):
+        stopped = asyncio.Event()
+        self.api.set_chat_menu_button.side_effect = TimeoutError()
+        with self.assertLogs("app.services.original_panel"):
+            task = asyncio.create_task(self.panel.ensure_registered(stopped))
+            await asyncio.sleep(0)
+            stopped.set()
+            await asyncio.wait_for(task, 1)
+        self.api.set_chat_menu_button.assert_awaited_once()
+        self.api.set_my_commands.assert_not_called()
+
+    def test_signed_telegram(self):
+        opts = self.cfg.model_copy(update={"bot_token":"","telegram_mini_bot_id":99999})
+        good = self.signed()
+        self.assertTrue(miniapp.authenticate(good, opts).is_owner)
+        with patch.object(miniapp, "PRODUCTION_KEY", Ed25519PrivateKey.generate().public_key()):
+            self.assertIsNone(miniapp.authenticate(good,opts))
+        for value in ["",good+"&user=101",good.replace("101","102"), self.signed(user=202),
+                      self.signed(bot=12345),self.signed(stamp=1),self.signed(stamp=self.now+500),
+                      good.replace("signature=","ignored="),self.signed(extra="test\nfield=x")]:
+            self.assertIsNone(miniapp.authenticate(value,opts))
+
+    async def test_merge_no_cross_account_or_resurrection(self):
+        def event(cid,mid):
+            return {"chat":{"id":55,"type":"private"},"message_id":mid,
+                    "business_connection_id":cid,"from":{"id":55},"date":self.now}
+        async with self.db() as s:
+            for n,cid in enumerate(["a","a","b","a","a"],1):
+                old = event(cid,n)
+                if n==4:
+                    old["has_protected_content"]=True
+                s.add(MessageLog(chat_id=55,chat_type="private",telegram_message_id=n,
+                    raw_event=old,text_content="text"+str(n)))
+            await s.commit()
+            await self.worker.handle_update(s, {"update_id":100,"edited_business_message":
+                dict(event("a",2),edit_date=self.now+5,text="changed")})
+            await self.worker.handle_update(s, {"update_id":101,"business_message":
+                dict(event("a",6),text="new")})
+            await self.worker.handle_update(s, {"update_id":102,"edited_business_message":
+                dict(event("a",5),has_protected_content=True,edit_date=self.now+6)})
+            await self.worker.handle_update(s, {"update_id":103,"deleted_business_messages":
+                {"business_connection_id":"a","message_ids":[2],"chat":{"type":"private","id":55}}})
+            chats = await owner_archive.conversations(s,101)
+            self.assertEqual(chats["archive"]["messages"],3)
+            self.assertEqual(chats["archive"]["deleted"],1)
+            page = await owner_archive.thread(s,101,55,limit=1)
+            self.assertTrue(page["has_more"])
+            self.assertEqual(page["messages"][0]["text"],"new")
+            older = await owner_archive.thread(s,101,55,before=page["messages"][0]["id"])
+            self.assertEqual([x["text"] for x in older["messages"]],["text1","changed"])
+            self.assertEqual([x["event"] for x in older["messages"][1]["revisions"]],["create","edit","delete"])
+            private = await owner_archive.thread(s,202,55)
+            self.assertEqual([x["text"] for x in private["messages"]],["text3"])
+            self.assertEqual((await owner_archive.summary(s,101))["messages"],3)
+            for kind in ({"edited_only": True}, {"deleted_only": True}):
+                feed = await owner_archive.thread(s,101,feed=True,**kind)
+                self.assertEqual([x["text"] for x in feed["messages"]], ["changed"])
+                self.assertEqual(feed["messages"][0]["chat_id"],55)
+                after = await owner_archive.thread(s,101,feed=True,before=feed["messages"][0]["id"],**kind)
+                self.assertEqual(after["messages"],[])
+
+    async def test_linked_feed_scopes_cursors_and_rechecks_consent(self):
+        from app.inbox_models import InboxMessage, InboxPreferences, InboxVersion
+        from app.models import AccessGrant
+        from fastapi import HTTPException
+        async with self.db() as s:
+            pref=InboxPreferences(account_id=202,enabled=True)
+            s.add_all([pref,AccessGrant(user_id=202,is_active=True,can_business=True,can_view_deleted=True)])
+            for account,cid,chat,mid,changed,body in (
+                    (101,"a",55,1,1,"primary"),(202,"b",55,1,1,"secondary"),
+                    (202,"b",101,2,1,"do-not-echo"),(202,"b",55,3,0,"ordinary"),
+                    (202,"a",55,4,1,"wrong-binding")):
+                item=InboxMessage(account_id=account,connection_id=cid,chat_id=chat,message_id=mid,deleted=bool(changed))
+                s.add(item)
+                await s.flush()
+                for n,kind in enumerate(("create","edit","delete") if changed else ("create",)):
+                    s.add(InboxVersion(account_id=account,item_id=item.id,event_key=f"tg:{n}",at=self.now+n,
+                        body=None if n==2 else body+str(n),kind=kind,file_status="saved",media_path="never-send"))
+            await s.commit()
+            async def feed(scope=-1, **kwargs):
+                return (await owner_archive.thread(s,101,feed=True,deleted_only=True,scope=scope,**kwargs))["messages"]
+            self.assertEqual([x["text"] for x in await feed()],["primary1"])
+            with self.assertRaises(HTTPException):
+                await feed(202)
+            pref.linked_to = 101
+            await s.commit()
+            shared = await feed(202)
+            self.assertEqual([x["text"] for x in shared],["secondary1"])
+            self.assertEqual(shared[0]["linked_account"],202)
+            self.assertEqual(shared[0]["media"],[])
+            self.assertNotIn("primary",str(shared))
+            self.assertEqual([x["text"] for x in await feed()],["primary1","secondary1"])
+            latest = await feed(limit=1)
+            self.assertEqual(latest,shared)
+            self.assertEqual([x["text"] for x in await feed(before=latest[0]["id"])],["primary1"])
+            pref.linked_to = 0
+            await s.commit()
+            self.assertEqual(await feed(before=latest[0]["id"]),[])
+            with self.assertRaises(HTTPException):
+                await feed(202)
+
+    async def test_stale_status(self):
+        path = self.root/"status"
+        path.write_text('{"service":"XASS Telegram","phase":"online","time_utc":"2020-01-01T04:14:00Z"}')
+        self.assertFalse(snapshot(path)["available"])
+        from deploy.synology.status import payload
+        path.write_text(json.dumps(payload("online",last_ok_seconds=10)))
+        self.assertTrue(snapshot(path)["available"])
+
+    async def test_real_gateway(self):
+        from app import main
+        src = Path(__file__).resolve().parents[1]
+        html = (src/"miniapp.php").read_bytes().split(b"?>",1)[1].lstrip()
+        app = application(main.app, {}, {"miniapp.php":html})
+        for name,value in dict(telegram_mini_bot_id=99999, owner_user_id=101, authorized_user_ids=[],
+                               admin_user_ids=[],bot_token="",setup_api_key="not-used-in-production",
+                               telegram_worker_status=str(self.root/"unavailable"),
+                               profile_json_path=str(self.root/"profile.json"),
+                               quotes_json_path=str(self.root/"quotes.json"),
+                               scenarios_json_path=str(self.root/"scenarios.json"),
+                               rules_json_path=str(self.root/"rules.json")).items():
+            self.enterContext(patch.object(main.settings,name,value))
+        self.enterContext(patch.object(main,"_public_site_status",AsyncMock(return_value={
+            "status":"online","available":True})))
+        async def local():
+            async with self.db() as session:
+                yield session
+        self.enterContext(patch.dict(main.app.dependency_overrides,{get_session:local}))
+        transport=httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="https://redvps.site") as web:
+            view = await web.get("/miniapp.php")
+            self.assertEqual(view.status_code,200)
+            self.assertIn("XASS",view.text)
+            self.assertNotIn("<?php",view.text)
+            self.assertIn("frame-ancestors",view.headers["content-security-policy"])
+            sensitive = ("/api/mini/server/overview", "/api/mini/archive/changes?account=-1")
+            for p in ("/api/mini/bootstrap","/api/mini/conversations","/api/mini/music/library",*sensitive):
+                self.assertEqual((await web.get(p)).status_code,401)
+            self.assertEqual((await web.get("/miniapp.php",headers={"host":"bogus"})).status_code,421)
+            for p in ("/telegram/setup-webhook","/data/serverredus.db","/api/mini/../secret",
+                      "/api/mini/diagnostics/action","https://external.test"):
+                r = await web.get("/proxy.php",params={"_p":p})
+                self.assertIn(r.status_code,(400,404))
+            web.headers["X-Telegram-Init-Data"]=self.signed()
+            from app.services.pwa_auth import COOKIE_NAME,issue_session
+            web.cookies.set(COOKIE_NAME,issue_session(miniapp.MiniAppUser(101,"","","",True),main.settings))
+            denied=await web.get("/api/mini/bootstrap",headers={"X-Telegram-Init-Data":self.signed(user=202)})
+            self.assertEqual(denied.status_code,401)
+            for p in sensitive:
+                self.assertEqual((await web.get(p,headers={"X-Telegram-Init-Data":self.signed(user=202)})).status_code,401)
+            self.assertEqual((await web.get("/api/mini/archive/changes?account=202")).status_code,403)
+            self.assertEqual((await web.get("/api/mini/archive/changes?kind=all")).status_code,422)
+            self.assertEqual((await web.get("/api/mini/archive/changes?account=-1")).json()["messages"],[])
+            self.assertEqual((await web.post("/api/mini/conversations/55/pin",json={"pinned":True})).status_code,404)
+            overview=(await web.get("/api/mini/server/overview")).json()
+            self.assertEqual(overview["linked"],[])
+            self.assertTrue(overview["personal"]["connected"])
+            self.assertFalse(overview["worker"]["available"])
+            web.cookies.clear()
+            r=await web.get("/proxy.php",params={"_p":"/api/mini/bootstrap"})
+            self.assertEqual(r.json()["_s"],200)
+            result=json.loads(r.json()["_b"])
+            self.assertEqual(result["user"]["id"],101)
+            self.assertFalse(result["system_status"]["telegram_bot"]["available"])
+            for p in ("/api/mini/conversations","/api/mini/music/library"):
+                self.assertEqual((await web.get(p)).status_code,200)
+            r=await web.get("/proxy.php",params={"_p":"/api/music/tracks/1/stream?ticket=wrong","_binary":"1","_media":"1"})
+            self.assertEqual(r.status_code,401)

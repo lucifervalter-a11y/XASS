@@ -67,6 +67,7 @@ public sealed partial class MainWindow : Window
         timer.Start();
         Closed += (_, _) =>
         {
+            EndExchange();
             DisposeDesktop();
             DisposeDesktopMusic();
             DisposeXassAi();
@@ -368,6 +369,7 @@ public sealed partial class MainWindow : Window
         DeviceName.Text = "Не выбран";
         DeviceState.Text = OverviewStatus.Text = "Подключение к локальному агенту…";
         NowPlaying.Text = OverviewTrack.Text = "Нет свежих данных";
+        StudioMusicCaption.Text = "Моя медиатека";
         seekDirty = volumeDirty = false;
         await RefreshAsync();
         connected = true;
@@ -404,6 +406,7 @@ public sealed partial class MainWindow : Window
         if (trackKey != lastTrack) seekDirty = false;
         lastTrack = trackKey;
         NowPlaying.Text = OverviewTrack.Text = string.IsNullOrWhiteSpace(artist) ? title : $"{title} · {artist}";
+        StudioMusicCaption.Text = string.IsNullOrWhiteSpace(title) ? "Моя медиатека" : NowPlaying.Text;
         playerState = player.GetProperty("state").GetString() ?? "offline";
         double position = player.GetProperty("position").GetDouble(), duration = player.GetProperty("duration").GetDouble();
         PlaybackState.Text = $"{StateLabel(playerState)} · {Clock(position)} / {Clock(duration)}";

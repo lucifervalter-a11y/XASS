@@ -16,6 +16,8 @@
 <link rel="stylesheet" href="/assets/miniapp-music.css?v=0170">
 <link rel="stylesheet" href="/assets/miniapp-hermes.css?v=0171">
 <link rel="stylesheet" href="/assets/miniapp-themes.css?v=0170">
+<link rel="stylesheet" href="/assets/miniapp-studio.css?v=0221">
+<link rel="stylesheet" href="/assets/miniapp-archive.css?v=0221">
 <script>
 (function(){try{var t=localStorage.getItem('xass_theme')||'cyber';document.documentElement.setAttribute('data-theme',t);var a=localStorage.getItem('xass_accent');if(a&&/^#[0-9a-f]{6}$/i.test(a)){document.documentElement.style.setProperty('--user-accent',a);document.documentElement.style.setProperty('--user-accent-soft',a+'d0');document.documentElement.style.setProperty('--user-accent-glow','0 0 24px '+a+'66');}}catch(e){}})();
 </script>
@@ -30,7 +32,32 @@
  <header class="head"><div class="brand"><img src="/assets/xass-app-icon-192.png" alt=""><span>XASS</span></div><div class="head-actions"><button class="theme-quick-btn" id="themeQuickBtn" type="button" aria-label="Сменить тему" title="Оформление и темы"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="13.5" cy="6.5" r=".7" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".7" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".7" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".7" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg><span>Тема</span><span class="theme-btn-dot" id="headThemeDot"></span></button><div class="head-state"><span class="dot" id="headDot"></span><span id="headStatus">Подключение</span><span class="head-version" id="headVersion">—</span></div></div></header>
 
  <section class="view on" id="view-home">
-  <div class="intro"><div class="eyebrow">Личный центр управления</div><h1 id="helloTitle">Система в сети.</h1><p>Сервер, устройства, музыка и сайт — в одном спокойном интерфейсе.</p></div>
+  <div class="intro"><div class="eyebrow">Обзор</div><h1 id="helloTitle">Мой XASS</h1><p>Ваши устройства</p></div>
+  <div class="studio-deck">
+   <button class="studio-tile studio-main" data-view="link">
+    <span class="studio-art" aria-hidden="true"><i></i><i></i><span data-symbol="pair"></span></span>
+    <span class="studio-kicker"><span data-symbol="lock"></span>XAIPS</span>
+    <strong>Обмен</strong><span>Файлы, сообщения<br>и показ экрана</span>
+    <span class="studio-connect">Связать устройства <span data-symbol="next"></span></span>
+   </button>
+   <button class="studio-tile studio-music" data-view="music">
+    <span class="studio-disc" aria-hidden="true"></span>
+    <span class="studio-glyph" data-symbol="music"></span>
+    <strong>Музыка</strong><span id="studioTrack">Медиатека</span>
+   </button>
+   <button class="studio-tile studio-ai" data-view="models">
+    <span class="studio-glyph" data-symbol="spark"></span>
+    <strong>Модели ИИ</strong><span>Ollama и Hermes</span>
+   </button>
+  </div>
+  <div class="studio-links">
+   <button data-panel="archive"><span data-symbol="archive"></span>Архив</button>
+   <button data-panel="files"><span data-symbol="folder"></span>Файлы ПК</button>
+   <button data-panel="bot"><span data-symbol="bubble"></span>Бот</button>
+   <button data-view="weather"><span data-symbol="weather"></span>Погода</button>
+   <button data-view="site"><span data-symbol="user"></span>Профиль</button>
+   <button data-panel="iphone"><span data-symbol="key"></span>Вход</button>
+  </div>
   <div class="quick-actions" role="toolbar" aria-label="Быстрые действия">
    <button class="quick-chip hermes-quick-chip" id="quickHermes" type="button" data-view="hermes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a4 4 0 0 1 4 4v1a4 4 0 0 1 4 4v2a4 4 0 0 1-4 4h-1v3a2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2v-3H8a4 4 0 0 1 4-4V6a4 4 0 0 1 4-4Z"/><path d="M9 10h.01M15 10h.01M9 14h6"/></svg>XASS AI</button>
    <button class="quick-chip" id="quickLockAll" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>Лок всех ПК</button>
@@ -50,6 +77,98 @@
   <div class="section"><div class="feature feature-grid"><div><div class="eyebrow">Сейчас играет · <span id="homeSource">—</span></div><div class="weather-value" id="homeTrack">Нет свежих данных</div><div class="weather-detail" id="homeTrackHint">Музыкальный поиск доступен в отдельном разделе.</div></div><img class="feature-mark" src="/assets/xass-app-icon-192.png" alt=""></div></div>
  </section>
 
+ <section class="view studio-view" id="view-link" aria-labelledby="linkTitle">
+  <div class="studio-heading"><div><p>XAIPS · 01</p><h1 id="linkTitle">Обмен</h1></div>
+   <button id="linkLeave" class="studio-button destructive" hidden>Завершить</button></div>
+  <p id="linkNotice" role="status" hidden></p>
+  <div class="studio-pair" id="linkStart">
+   <div class="studio-panel studio-orbit">
+    <div class="studio-art" aria-hidden="true"><i></i><i></i><span data-symbol="pair"></span></div>
+    <h2>Первое устройство</h2>
+    <p>Начните здесь, а на другом устройстве откройте «Обмен» в том же аккаунте XASS.</p>
+    <button class="studio-button primary" id="linkCreate">Создать код</button>
+   </div>
+   <form class="studio-panel" id="linkJoin">
+    <span class="studio-glyph" data-symbol="key"></span>
+    <h2>У меня есть код</h2>
+    <p>Введите 10 символов с экрана первого устройства.</p>
+    <input id="linkCode" class="studio-input" aria-label="Код подключения" placeholder="XXXXX XXXXX" maxlength="13" autocapitalize="characters" autocomplete="off" spellcheck="false" required>
+    <button class="studio-button soft" id="linkConnect">Подключиться</button>
+   </form>
+  </div>
+  <div class="studio-panel studio-centered" id="linkWait" hidden>
+   <span class="studio-glyph" data-symbol="pair"></span><h2 id="linkWaitTitle">Код подключения</h2>
+   <output id="linkNumber"></output>
+   <p id="linkInstructions"></p>
+   <button id="linkAccept" class="studio-button primary" hidden>Цифры совпадают</button>
+   <button id="linkReject" class="studio-button destructive" hidden>Не совпадают</button>
+  </div>
+  <div id="linkLive" hidden>
+   <div class="studio-panel studio-bar">
+    <span class="studio-glyph" data-symbol="lock"></span><div><h2>Устройства связаны</h2><p>Сквозное шифрование · XAIPS/1</p></div>
+    <input type="file" id="linkPicker" hidden>
+    <button class="studio-button soft" id="linkChoose">Файл</button>
+    <button class="studio-button soft" id="linkPresent">Показать экран</button>
+   </div>
+   <p class="studio-caption" id="linkCaptureInfo"></p>
+   <div class="studio-panel" id="linkTransfer" hidden aria-live="polite">
+    <h3 id="linkFileName"></h3><p id="linkFileNote"></p>
+    <progress id="linkProgress" max="1" value="0" hidden></progress>
+    <div class="studio-row">
+     <button id="linkReceive" class="studio-button primary" hidden>Принять</button>
+     <button id="linkDecline" class="studio-button soft" hidden>Отказаться</button>
+     <a id="linkSave" class="studio-button primary" hidden>Сохранить</a>
+     <button id="linkCancelFile" class="studio-button soft" hidden>Отменить</button>
+    </div>
+   </div>
+   <div class="studio-panel" id="linkScreen" hidden>
+    <div class="studio-row"><h3 id="linkStreamStatus"></h3>
+     <button class="studio-button primary" id="linkWatch" hidden>Смотреть</button>
+     <button class="studio-button destructive" id="linkStop">Остановить</button></div>
+    <video id="linkVideo" autoplay muted playsinline hidden></video>
+   </div>
+   <div class="studio-panel studio-chat">
+    <div class="studio-log" role="log" id="linkLog" aria-label="Сообщения в сеансе"></div>
+    <form class="studio-compose" id="linkWrite">
+     <input class="studio-input" id="linkText" maxlength="4000" autocomplete="off" placeholder="Сообщение" aria-label="Сообщение" required>
+     <button class="studio-button primary" aria-label="Отправить" data-symbol="up"></button>
+    </form>
+   </div>
+  </div>
+  <p class="studio-disclosure"><span data-symbol="lock"></span>Только для ваших устройств. Сообщения и файлы исчезнут при завершении сеанса. Сохраните нужное заранее. Обычные чаты Telegram не меняются.</p>
+ </section>
+ <section class="view studio-view" id="view-models" aria-labelledby="modelTitle">
+  <div class="studio-heading"><div><p>Рабочее пространство</p><h1 id="modelTitle">Модели ИИ</h1></div>
+   <button id="modelReload" class="studio-button soft" data-symbol="refresh" aria-label="Обновить модели"></button></div>
+  <div class="studio-pair" id="modelSources">
+   <button class="studio-panel studio-provider" id="model-ollama" aria-pressed="false">
+    <span class="studio-glyph" data-symbol="local"></span>
+    <span class="studio-provider-name">Ollama</span><span class="studio-caption">Локальные модели</span>
+    <span class="studio-state" id="modelState-ollama">Проверяем доступ…</span></button>
+   <button class="studio-panel studio-provider" id="model-hermes" aria-pressed="false">
+    <span class="studio-glyph" data-symbol="spark"></span>
+    <span class="studio-provider-name">Hermes</span><span class="studio-caption">Внешние провайдеры</span>
+    <span class="studio-state" id="modelState-hermes">Проверяем доступ…</span></button>
+  </div>
+  <p id="modelNotice" role="status" hidden></p>
+  <div id="modelChat" class="studio-panel studio-chat" hidden>
+   <div class="studio-row">
+    <select class="studio-input" aria-label="Модель" id="modelList"></select>
+    <button id="modelClear" class="studio-button soft">Новый диалог</button>
+   </div>
+   <p class="studio-caption" id="modelPrivacy"></p>
+   <div class="studio-log" role="log" id="modelLog" aria-label="Диалог с моделью"></div>
+   <form id="modelWrite" class="studio-compose">
+    <textarea id="modelText" class="studio-input" placeholder="Напишите сообщение" aria-label="Сообщение для модели" rows="2" maxlength="4000" required></textarea>
+    <button class="studio-button primary" id="modelSend" aria-label="Отправить" data-symbol="up"></button>
+   </form>
+  </div>
+  <div class="studio-panel studio-instructions" id="modelHelp">
+   <h2>Подключение</h2>
+   <p id="modelGuide">Выберите источник, чтобы увидеть настройки.</p>
+   <button class="studio-button soft" data-view="hermes">Панель Hermes</button>
+  </div>
+ </section>
   <section class="view" id="view-hermes">
   <div class="intro hermes-intro">
    <div class="eyebrow"><span class="hermes-badge-glow">XASS AI · LOCAL AGENT</span></div>
@@ -185,10 +304,90 @@
   <div class="section"><div class="section-head"><h2 class="section-title">Бот</h2><span class="section-note">OWNER</span></div><div class="line-list"><div class="row"><div class="row-main"><div class="row-title">Сохранение сообщений</div><div class="row-sub" id="saveModeDesc">—</div></div><button class="btn" id="saveModeBtn">Сменить</button></div><div class="row"><div class="row-main"><div class="row-title">Тихие часы</div><div class="row-sub" id="quietDesc">—</div></div><button class="toggle" id="quietToggle" aria-label="Тихие часы"></button></div><div class="row"><div class="row-main"><div class="row-title">Режим «Не в сети»</div><div class="row-sub" id="awayDesc">—</div></div><button class="toggle" id="awayToggle" aria-label="Режим не в сети"></button></div></div><div class="field"><label class="label"><span>Текст автоответа</span><span id="awayCount">0</span></label><textarea class="input" id="awayMessage" maxlength="4000" placeholder="Напишите полный автоответ…"></textarea><button class="btn blue" id="awaySaveBtn" style="width:100%;margin-top:9px">Сохранить автоответ</button></div></div>
   <div class="section"><div class="section-head"><h2 class="section-title">Сценарии</h2><span class="section-note">AUTOMATION</span></div><div class="line-list" id="scenarioList"></div><details class="setup-details" style="margin-top:12px"><summary>Новый пользовательский сценарий</summary><div class="detail-body"><input class="input" id="scenarioName" maxlength="120" placeholder="Название сценария"><div class="form-grid" style="margin-top:10px"><input class="input" id="scenarioIcon" maxlength="32" value="bolt" placeholder="Иконка: bolt"><input class="color-input" id="scenarioColor" type="color" value="#376dff"><label class="field"><span class="label">Задержка между шагами, сек.</span><input class="input" id="scenarioDelay" type="number" min="0" max="3600" value="0"></label><label class="field"><span class="label">Ежедневное расписание</span><input class="input" id="scenarioSchedule" type="time"></label></div><div class="field"><div class="label"><span>Устройства</span><span>пусто = все</span></div><div class="channel-list" id="scenarioDevices"></div></div><div class="line-list" style="margin-top:10px"><label class="row"><input type="checkbox" id="scenarioAway"><span class="row-main"><span class="row-title">Включить «Не в сети»</span></span></label><label class="row"><input type="checkbox" id="scenarioReturn"><span class="row-main"><span class="row-title">Выключить «Не в сети»</span></span></label><label class="row"><input type="checkbox" id="scenarioQuiet"><span class="row-main"><span class="row-title">Включить тихие часы</span></span></label><label class="row"><input type="checkbox" id="scenarioQuietOff"><span class="row-main"><span class="row-title">Выключить тихие часы</span></span></label><label class="row"><input type="checkbox" id="scenarioCheck"><span class="row-main"><span class="row-title">Проверить все ПК</span></span></label><label class="row"><input type="checkbox" id="scenarioLock"><span class="row-main"><span class="row-title">Заблокировать все ПК</span></span></label><label class="row"><input type="checkbox" id="scenarioUpdate"><span class="row-main"><span class="row-title">Обновить все ПК</span></span></label></div><label class="row"><input type="checkbox" id="scenarioEnabled" checked><span class="row-main"><span class="row-title">Сценарий включён</span></span></label><button class="btn blue" id="scenarioSaveBtn" style="width:100%;margin-top:10px">Сохранить сценарий</button></div></details></div>
   <div class="section"><div class="section-head"><h2 class="section-title">iPhone и веб‑приложение</h2><span class="section-note">ONE TAP</span></div><div class="setup-card"><div class="setup-title">Вход одной ссылкой</div><p class="setup-note">Укажите публичный HTTPS‑адрес XASS. Ссылка действует 10 минут и только один раз: откройте её в Safari, затем добавьте XASS на экран «Домой».</p><div class="field"><label class="label" for="pwaPublicUrl"><span>Публичный адрес сервера</span><span>HTTPS</span></label><input class="input mono" id="pwaPublicUrl" inputmode="url" autocomplete="url" placeholder="https://xass.example"></div><button class="btn primary" id="createIosLinkBtn" style="width:100%;margin-top:10px">Создать ссылку для iPhone</button><div class="pair-link-panel" id="iosPairPanel"><label class="label" for="iosPairLink"><span>Одноразовая ссылка</span><span>Не пересылайте</span></label><input class="pwa-url mono" id="iosPairLink" readonly aria-label="Одноразовая ссылка XASS"><div class="pair-expiry" id="iosPairExpiry"></div><div class="toolbar" style="margin-top:12px"><button class="btn" id="copyIosPairLinkBtn">Копировать</button><button class="btn blue" id="shareIosPairLinkBtn">Открыть / отправить</button></div></div><div class="setup-divider"></div><div class="security-card"><div class="security-icon">◉</div><div class="setup-title">Face ID / Passkey</div><p class="setup-note">После первого входа через Telegram добавьте биометрический ключ. На iPhone используется Face ID или Touch ID, на Windows — Windows Hello.</p><button class="btn primary" id="registerPasskeyBtn" style="width:100%;margin-top:12px">Добавить Face ID / Passkey</button><div class="security-list" id="passkeyList"></div></div><div class="setup-divider"></div><details class="setup-details"><summary>Настройка кнопки Telegram и BotFather</summary><div class="detail-body"><p class="setup-note" id="domainNotice">Это дополнительная настройка кнопки внутри Telegram. На вход iPhone по одноразовой ссылке она не влияет.</p><input class="pwa-url" id="botFatherDomain" readonly aria-label="Домен для BotFather"><div class="readiness" id="domainReadiness"><div class="ready-row" data-ready="bot_username"><span class="ready-icon">·</span><span>Бот определён</span></div><div class="ready-row" data-ready="owner_user_id"><span class="ready-icon">·</span><span>OWNER_USER_ID настроен</span></div><div class="ready-row" data-ready="https"><span class="ready-icon">·</span><span>HTTPS доступен</span></div></div><div class="toolbar"><button class="btn" id="copyDomainBtn">Копировать домен</button><button class="btn blue" id="openBotFatherBtn">Открыть BotFather</button></div><ol class="steps"><li>В @BotFather отправьте <b>/setdomain</b> и выберите бота XASS.</li><li>Отправьте только домен из поля выше — без https:// и пути.</li><li>Кнопка Mini App обновляется автоматически после создания ссылки.</li></ol></div></details></div></div>
-  <div class="section"><div class="section-head"><h2 class="section-title">Windows</h2><span class="section-note">AGENT</span></div><div class="install-row"><img src="/assets/xass-app-icon-192.png" alt=""><div><div class="row-title">XASS для Windows</div><div class="row-sub" id="installerMeta">Проверяю установщик…</div></div></div><div class="toolbar" style="margin-top:14px"><button class="btn primary" id="downloadInstallerBtn">Скачать установщик</button><button class="btn" id="pairBtn">Добавить ПК</button></div><div class="feature" id="pairPanel" style="display:none;margin-top:14px"><div class="eyebrow">Одноразовое подключение</div><div class="pair-visual"><img class="pair-qr" id="pairQr" alt="QR-код подключения XASS"><div><div class="pair-code" id="pairCode">—</div><input class="input mono" id="pairServerUrl" placeholder="https://server.example"><div class="row-sub" id="pairExpiry"></div></div></div><div class="toolbar" style="margin-top:12px"><button class="btn" id="downloadPairBtn">Файл .xass</button><button class="btn" id="copyPairBtn">Копировать</button></div></div><div class="toolbar device-filters" id="deviceFilters"><button class="btn on" data-agent-filter="all">Все</button><button class="btn" data-agent-filter="online">В сети</button><button class="btn" data-agent-filter="offline">Offline</button><button class="btn" data-agent-filter="attention">Требуют внимания</button><button class="btn" data-agent-filter="update">Обновления</button></div><div class="line-list" id="deviceList" style="margin-top:12px"></div></div>
-  <div class="section"><div class="section-head"><h2 class="section-title">Сервер</h2><button class="btn" id="refreshBtn">Обновить данные</button></div><div class="metrics" id="serverMetrics"></div><div class="line-list system-status" id="systemStatusList"></div><div class="line-list" id="serviceList" style="margin-top:18px"></div><div class="toolbar" style="margin-top:14px"><button class="btn" id="checkUpdateBtn">Проверить обновление</button><button class="btn primary" id="runUpdateBtn">Обновить сервер</button><button class="btn danger" id="restartServerBtn">Перезапустить</button></div><pre class="row-sub mono" id="updateResult" style="display:none;white-space:pre-wrap;margin-top:12px"></pre></div>
+  <div class="section"><div class="section-head"><h2 class="section-title">Windows</h2><span class="section-note">AGENT</span></div><div class="install-row"><img src="/assets/xass-app-icon-192.png" alt=""><div><div class="row-title">XASS для Windows</div><div class="row-sub" id="installerMeta">Проверяю установщик…</div></div></div><div class="toolbar" style="margin-top:14px"><button class="btn primary" id="downloadInstallerBtn">Скачать установщик</button><button class="btn" id="pairBtn">Добавить ПК</button></div><div class="feature" id="pairPanel" style="display:none;margin-top:14px"><div class="eyebrow">Одноразовое подключение</div><div class="pair-visual"><img class="pair-qr" id="pairQr" alt="QR-код подключения XASS"><div><div class="pair-code" id="pairCode">—</div><input class="input mono" id="pairServerUrl" placeholder="https://server.example"><div class="row-sub" id="pairExpiry"></div></div></div><div class="toolbar" style="margin-top:12px"><button class="btn" id="downloadPairBtn">Файл .xass</button><button class="btn" id="copyPairBtn">Копировать</button></div></div><details class="studio-panel studio-server" id="monitorPanel">
+    <summary>Добавить сервер Linux</summary>
+    <p>Только мониторинг. XASS получает доступность, загрузку CPU, памяти, диска и время работы. Команд и доступа к файлам нет.</p>
+    <ol>
+     <li>Скачайте <button type="button" class="btn" id="monitorScript">xass_monitor.py</button> и перенесите в домашний каталог сервера. Нужен Python 3.9 или новее.</li>
+     <li>В терминале сервера под обычным пользователем запустите:
+     <code id="monitorCommand">python3 -I xass_monitor.py pair --name MyServer</code></li>
+     <li>Создайте код здесь и введите в скрытом приглашении на сервере. Новый код заменит предыдущий неиспользованный код привязки.</li>
+    </ol>
+    <button class="btn primary" id="monitorPair">Код для сервера</button>
+    <output id="monitorCode" hidden></output>
+    <button class="btn" id="monitorUnit">Файл службы systemd</button>
+    <p>Отправить один статус: <code>python3 -I xass_monitor.py once</code>Для непрерывной работы: <code>python3 -I xass_monitor.py run</code>Только доступность — добавьте <b>--ping-only</b>. Для остановки нажмите Ctrl+C. Подробности и автозапуск: <button class="btn" id="monitorHelp">Инструкция</button></p>
+   </details>
+   <details class="studio-panel studio-server" id="historicalPanel" hidden>
+    <summary>Прежние устройства <span id="historicalCount"></span></summary>
+    <p>История из резервной копии. У этих записей нет действующего ключа. Для подключения выпустите новый код.</p>
+    <div id="historicalList"></div>
+   </details>
+   <div class="toolbar device-filters" id="deviceFilters"><button class="btn on" data-agent-filter="all">Все</button><button class="btn" data-agent-filter="online">В сети</button><button class="btn" data-agent-filter="offline">Offline</button><button class="btn" data-agent-filter="attention">Требуют внимания</button><button class="btn" data-agent-filter="update">Обновления</button></div><div class="line-list" id="deviceList" style="margin-top:12px"></div></div>
+  <div class="section"><div class="section-head"><h2 class="section-title">Сервер</h2><button class="btn" id="refreshBtn">Обновить данные</button></div><section id="nasDesk" aria-label="Состояние XASS" hidden></section><div class="metrics" id="serverMetrics"></div><div class="line-list system-status" id="systemStatusList"></div><div class="line-list" id="serviceList" style="margin-top:18px"></div><div id="serverOperations" class="toolbar" style="margin-top:14px"><button class="btn" id="checkUpdateBtn">Проверить обновление</button><button class="btn primary" id="runUpdateBtn">Обновить сервер</button><button class="btn danger" id="restartServerBtn">Перезапустить</button></div><pre class="row-sub mono" id="updateResult" style="display:none;white-space:pre-wrap;margin-top:12px"></pre></div>
   <div class="section"><div class="section-head"><h2 class="section-title">Уведомления <span class="section-note" id="notificationCount"></span></h2><button class="btn" id="notificationsReadAll">Прочитать все</button></div><div class="seg" id="notificationFilters"><button class="on" data-notification-filter="">Все</button><button data-notification-filter="new">Новые</button><button data-notification-filter="action">Требуют действия</button></div><div class="line-list" id="notificationList"><div class="empty">Загрузка уведомлений…</div></div><button class="btn blue" id="pushEnableBtn" style="display:none;width:100%;margin-top:14px">Включить push в PWA</button><details class="setup-details" style="margin-top:14px"><summary>Каналы и приоритеты</summary><div class="detail-body" id="notificationPreferences"></div></details></div>
-  <div class="section"><div class="section-head"><h2 class="section-title">Архив переписки</h2><button class="btn" id="conversationsRefresh">Обновить</button></div><div class="archive-summary" id="archiveSummary"></div><div class="archive-note">XASS показывает сообщения, которые получил бот. Удаления доступны для подключённых Telegram Business‑диалогов; обычный Bot API не сообщает об удалении произвольных личных сообщений. Медиа сохраняют выбранные ПК‑агенты, а не VPS.</div><div class="conversation-toolbar"><input class="input" id="conversationSearch" placeholder="Найти диалог"><button class="btn" id="deletedOnlyBtn">Удалённые</button></div><div class="conversation-list" id="conversationList"></div><div class="thread" id="conversationThread"><div class="thread-head"><button class="btn" id="threadBack">← Диалоги</button><span class="section-note" id="threadTitle"></span></div><button class="btn" id="threadMore" style="display:none;width:100%;margin-bottom:10px">Загрузить более ранние</button><div id="threadMessages"></div></div></div>
+  <div class="section" id="archiveRoom">
+   <header class="xa-top">
+    <div><h2 class="section-title">Архив переписки</h2><p id="archiveSummary" role="status"></p></div>
+    <button id="conversationsRefresh" class="xa-circle" aria-label="Обновить архив" data-symbol="refresh"></button>
+   </header>
+   <div id="archiveNotice" role="status" hidden></div>
+   <div class="xa-columns">
+    <aside class="xa-sidebar" aria-label="Диалоги">
+     <div class="xa-search"><input type="search" id="conversationSearch" placeholder="Поиск по диалогам" aria-label="Найти диалог" autocomplete="off"></div>
+     <div id="archiveFilters" class="xa-pills" role="group" aria-label="Что показать">
+      <button id="allChatsBtn" data-filter="all" aria-pressed="true">Все</button>
+      <button id="deletedOnlyBtn" data-filter="delete" aria-pressed="false">Удалённые</button>
+      <button id="editedOnlyBtn" data-filter="edit" aria-pressed="false">Правки</button>
+      <button id="mediaOnlyBtn" data-filter="media" aria-pressed="false">Медиа</button>
+     </div>
+     <button id="archiveFeed" type="button" class="xa-feed" hidden></button>
+     <div id="conversationList" aria-busy="false"></div>
+    </aside>
+    <div id="xaPlaceholder"><span data-symbol="bubble"></span><strong>Выберите диалог</strong><p>Здесь появится переписка, доступная вашему архиву.</p></div>
+    <article id="conversationThread" hidden>
+     <header class="xa-person">
+      <button id="threadBack" aria-label="К диалогам" class="xa-circle"><span data-symbol="next"></span></button>
+      <div id="threadFace" class="xa-face"></div><div class="xa-name"><h3 id="threadTitle"></h3><span id="threadStatus"></span></div>
+      <button id="threadFind" class="xa-circle" aria-label="Поиск по сообщениям" data-symbol="search"></button>
+      <button id="threadAI" class="xa-circle" aria-label="Разобрать переписку с ИИ" data-symbol="spark"></button>
+     </header>
+     <div class="xa-thread-tools" hidden id="threadTools">
+      <input type="search" id="threadQuery" placeholder="Искать среди загруженных" aria-label="Поиск по тексту и правкам" autocomplete="off">
+      <span id="threadHits" aria-live="polite"></span>
+     </div>
+     <div class="xa-stream" id="archiveStream" tabindex="0" aria-label="Сообщения">
+      <button id="threadMore" hidden>Показать более ранние</button>
+      <div id="threadMessages"></div>
+     </div>
+     <button id="threadBottom" class="xa-circle" aria-label="В конец переписки" hidden data-symbol="next"></button>
+     <footer id="threadHint">Только просмотр · сообщения в Telegram не изменяются</footer>
+    </article>
+   </div>
+   <details class="xa-info"><summary>Что попадает в архив?</summary>
+    Только доступные сообщения из подключённых диалогов Telegram Business.
+    Если пришёл лишь номер удаления, текста может не быть. Одноразовые и защищённые файлы не копируются.
+    Диагностика бота: /diagnostics.
+   </details>
+   <dialog id="xaAssist" aria-labelledby="xaAssistTitle">
+    <header><h3 id="xaAssistTitle">Разобрать переписку</h3><button class="xa-circle" id="xaDismiss" aria-label="Закрыть помощника">×</button></header>
+    <p id="xaScope"></p>
+    <select id="xaTask" aria-label="Поручение">
+     <option value="summary">Краткая сводка</option>
+     <option value="reply">Подготовить ответ</option>
+     <option value="tasks">Выделить договорённости</option>
+     <option value="custom">Свой вопрос</option>
+    </select>
+    <textarea id="xaInstruction" maxlength="700" rows="2" placeholder="Например: что нужно сделать сегодня?" aria-label="Уточнение к задаче"></textarea>
+    <label for="xaInput">Текст для анализа · можно изменить</label>
+    <textarea id="xaInput" rows="6" maxlength="11500" aria-label="Текст для анализа"></textarea>
+    <select id="xaProvider" aria-label="Где выполнить задачу"><option value="">Не выбрано</option></select>
+    <p id="xaPrivacy"></p>
+    <button class="studio-button primary" id="xaRun" disabled>Выполнить</button>
+    <p id="xaResult" role="status"></p>
+    <button id="xaCopy" class="studio-button soft" hidden>Скопировать результат</button>
+   </dialog>
+  </div>
   <div class="section"><div class="section-head"><h2 class="section-title">Данные и диагностика</h2></div><div class="disclosure"><details><summary>Последние события</summary><div class="detail-body"><button class="btn" id="logsBtn">Обновить 30</button><div id="logList"></div></div></details><details><summary>Журнал опасных действий</summary><div class="detail-body"><div id="actionAuditList"></div></div></details><details><summary>Резервная копия настроек</summary><div class="detail-body"><p class="muted">Профиль, проекты, цитаты и безопасные настройки — без токенов, паролей и ключей агента.</p><div class="toolbar" style="margin-top:10px"><button class="btn blue" id="configExportBtn">Скачать копию</button><button class="btn" id="configImportBtn">Восстановить</button></div><input type="file" id="configImportFile" accept="application/json,.json" hidden></div></details><details><summary>Диагностика</summary><div class="detail-body"><p class="muted">Копия безопасной сводки без токенов и ключей.</p><button class="btn" id="copyDiag" style="margin-top:10px">Копировать диагностику</button></div></details></div></div>
  </section>
 
@@ -205,13 +404,22 @@
    <div class="editor-block"><h3 class="editor-title">Ссылки и технологии</h3><details class="editor-detail"><summary class="editor-summary"><span>Технологии</span><span id="stackCount">0</span></summary><div class="field"><label class="label" for="siteStack">Через запятую</label><input class="input" id="siteStack" placeholder="Python, FastAPI, PostgreSQL"></div></details><details class="editor-detail"><summary class="editor-summary"><span>Ссылки</span><span id="linksCount">0</span></summary><div class="field"><label class="label" for="siteLinks">Одна ссылка на строку: Название | URL</label><textarea class="input" id="siteLinks" placeholder="GitHub | https://github.com/…"></textarea></div></details></div>
   </div>
   <div class="section" id="quoteManager"><div class="section-head"><h2 class="section-title">Цитаты</h2><span class="section-note" id="quotesCount">0</span></div><div class="search"><input class="input" id="quoteInput" placeholder="Новая цитата"><button class="btn blue" id="quoteAdd">Добавить</button></div><div class="quote-manager" id="quoteList"></div></div>
-  <div class="section"><div class="section-head"><h2 class="section-title">Проекты</h2><button class="btn blue" id="newProjectBtn">Новый проект</button></div><div id="projectList"></div><div class="project-form" id="projectForm"><h3 id="projectFormTitle">Новый проект</h3><input type="hidden" id="projectId"><div class="form-grid"><div class="field"><label class="label">Название</label><input class="input" id="projectTitle"></div><div class="field"><label class="label">Статус</label><input class="input" id="projectStatus"></div><div class="field full"><label class="label">Подзаголовок</label><input class="input" id="projectSubtitle"></div><div class="field full"><label class="label">Описание</label><textarea class="input" id="projectDescription"></textarea></div><div class="field full"><label class="label">URL</label><input class="input" id="projectUrl"></div><div class="field"><label class="label">Год с</label><input class="input" id="projectFrom" type="number"></div><div class="field"><label class="label">Год по</label><input class="input" id="projectTo" type="number"></div><div class="field full"><label class="label">Теги</label><input class="input" id="projectTags"></div><div class="field full"><label class="label">Обложка URL</label><input class="input" id="projectCover" placeholder="https://… или загрузите файл ниже"></div><div class="field full"><label class="label" for="projectCoverFile">Обложка из галереи · JPG, PNG или WebP до 10 МБ</label><input class="input" id="projectCoverFile" type="file" accept="image/jpeg,image/png,image/webp"></div><label class="row full"><input id="projectFeatured" type="checkbox"> <span>Показывать первым</span></label></div><div class="toolbar"><button class="btn primary" id="saveProjectBtn">Сохранить</button><button class="btn" id="cancelProjectBtn">Отмена</button></div></div></div>
+  <div class="section"><div class="section-head"><h2 class="section-title">Проекты</h2><button class="btn blue" id="newProjectBtn">Новый проект</button></div><div id="publicationBar" hidden><span>Изменения проектов видны только вам до публикации.</span><button class="btn blue" id="previewProjects">Предпросмотр</button></div><div id="publishPreview" hidden></div><div id="projectList"></div><div class="project-form" id="projectForm"><h3 id="projectFormTitle">Новый проект</h3><input type="hidden" id="projectId"><div class="form-grid"><div class="field"><label class="label">Название</label><input class="input" id="projectTitle"></div><div class="field"><label class="label">Статус</label><select class="input" id="projectStatus"><option value="dev">В разработке</option><option value="testing">Тестирование</option><option value="working">Работает</option><option value="stable">Стабильный</option><option value="unstable">Нестабильный</option><option value="archived">Архив</option></select></div><div class="field full"><label class="label">Подзаголовок</label><input class="input" id="projectSubtitle"></div><div class="field full"><label class="label">Описание</label><textarea class="input" id="projectDescription"></textarea></div><div class="field full"><label class="label">URL</label><input class="input" id="projectUrl" placeholder="waevue.cfd" inputmode="url" autocapitalize="off"></div><div class="field"><label class="label">Год с</label><input class="input" id="projectFrom" type="number" min="1970" max="2100"></div><div class="field"><label class="label">Год по</label><input class="input" id="projectTo" type="number" min="1970" max="2100"></div><div class="field full"><label class="label">Теги</label><input class="input" id="projectTags"></div><div class="field full"><label class="label">Обложка URL</label><input class="input" id="projectCover" placeholder="https://… или загрузите файл ниже"></div><div class="field full"><label class="label" for="projectCoverFile">Обложка из галереи · JPG, PNG или WebP до 10 МБ</label><input class="input" id="projectCoverFile" type="file" accept="image/jpeg,image/png,image/webp"></div><label class="row full"><input id="projectFeatured" type="checkbox"> <span>Показывать первым</span></label></div><p id="projectNotice" role="alert" hidden></p><div class="toolbar"><button class="btn primary" id="saveProjectBtn">Сохранить</button><button class="btn" id="cancelProjectBtn">Отмена</button></div></div></div>
   <div class="section" id="pwaSection"><div class="section-head"><h2 class="section-title">На iPhone</h2></div><p class="muted">Откройте PWA‑ссылку в Safari и выберите «Поделиться» → «На экран Домой».</p><button class="btn danger" id="logoutBtn" style="margin-top:14px;display:none">Выйти из Telegram</button></div>
   <div class="save-dock"><div class="row-sub" id="saveDockText">Все изменения сохранены</div><button class="btn" id="saveProfileDraftBtn">Черновик</button><button class="btn" id="discardProfileBtn">Отменить</button><button class="btn primary" id="saveProfileBtn">Сохранить изменения</button></div>
  </section>
 </main>
 
 <nav class="tabs" id="tabs" hidden><div class="tabs-inner">
+ <div class="studio-wordmark"><img src="/assets/xass-app-icon-192.png" alt="">XASS</div>
+ <div class="studio-nav-title">Основное</div>
+ <div class="studio-nav-title studio-additional">Управление</div>
+ <button class="tab studio-aux" data-panel="archive"><span data-symbol="archive"></span><span>Архив</span></button>
+ <button class="tab studio-aux" data-panel="bot"><span data-symbol="bubble"></span><span>Бот</span></button>
+ <button class="tab studio-aux" data-panel="files"><span data-symbol="folder"></span><span>Файлы ПК</span></button>
+ <button class="studio-identity" data-view="site"><span id="studioBadge"></span><span><b id="studioName">Профиль</b><small>Мой профиль</small></span><span data-symbol="next"></span></button>
+ <button class="tab" data-view="link"><span data-symbol="pair"></span><span>Обмен</span></button>
+ <button class="tab" data-view="models"><span data-symbol="spark"></span><span>Модели</span></button>
  <button class="tab on" data-view="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m3 11 9-8 9 8v9H3z"/><path d="M9 20v-6h6v6"/></svg>Главная</button>
   <button class="tab" data-view="hermes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 2a4 4 0 0 1 4 4v1a4 4 0 0 1 4 4v2a4 4 0 0 1-4 4h-1v3a2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2v-3H8a4 4 0 0 1-4-4v-2a4 4 0 0 1 4-4V6a4 4 0 0 1 4-4Z"/><circle cx="9" cy="11" r="1.5" fill="currentColor"/><circle cx="15" cy="11" r="1.5" fill="currentColor"/><path d="M9 15h6"/><path d="M12 2v3M5 12H2M22 12h-3"/></svg>XASS AI</button>
 <button class="tab" data-view="music"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>Музыка</button>
@@ -221,10 +429,19 @@
 </div></nav>
 <script>
 (()=>{'use strict';
-const $=id=>document.getElementById(id), tg=window.Telegram?.WebApp, initData=tg?.initData||'', demo=new URLSearchParams(location.search).get('demo')==='1';
+const $=id=>document.getElementById(id), tg=window.Telegram?.WebApp, initData=tg?.initData||new URLSearchParams(location.hash.slice(1)).get('tgWebAppData')||'', demo=new URLSearchParams(location.search).get('demo')==='1';
 const state={boot:null,site:null,owner:false,pwa:!initData,connection:null,pwaConfig:null,profileDirty:false,iosPairLink:'',conversations:[],activeChat:null,deletedOnly:false,editedOnly:false,mediaOnly:false,mediaObjectUrls:[],avatarObjectUrls:[],threadBefore:0,threadHasMore:false,cropImage:null,cropUrl:'',agentFilter:'all',notificationFilter:''};
 let demoQuotes=[{id:'1',text:'Делаем просто, надежно и без магии.'},{id:'2',text:'Меньше слов — больше дела.'},{id:'3',text:'Хороший код объясняет себя сам.'}];
-if(tg){tg.ready();tg.expand();try{tg.setHeaderColor('#000000');tg.setBackgroundColor('#000000')}catch(e){}}
+function readyTelegram() {
+  const sdk = window.Telegram?.WebApp;
+  if (!sdk) return;
+  try { sdk.ready(); sdk.expand(); } catch(e) {}
+  if (!sdk.isVersionAtLeast?.('6.1')) return;
+  try { sdk.setHeaderColor(sdk.isVersionAtLeast('6.9') ? '#000000' : 'bg_color'); } catch(e) {}
+  try { sdk.setBackgroundColor('#000000'); } catch(e) {}
+}
+if (tg) readyTelegram();
+else document.querySelector('script[src^="https://telegram.org/js/telegram-web-app.js"]')?.addEventListener('load',readyTelegram,{once:true});
 const esc=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 function copyText(value){const text=String(value||'');if(navigator.clipboard?.writeText)return navigator.clipboard.writeText(text);const area=document.createElement('textarea');area.value=text;area.style.position='fixed';area.style.opacity='0';document.body.appendChild(area);area.select();document.execCommand('copy');area.remove();return Promise.resolve()}
 function toast(text){$('toast').textContent=text;$('toast').classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>$('toast').classList.remove('show'),2600)}
@@ -278,7 +495,6 @@ const passkeyNameInput=document.createElement('input');passkeyNameInput.id='pass
 const backupPassword=document.createElement('input');backupPassword.id='configPassword';backupPassword.className='input';backupPassword.type='password';backupPassword.autocomplete='new-password';backupPassword.minLength=8;backupPassword.maxLength=256;backupPassword.placeholder='Пароль резервной копии — минимум 8 символов';$('configExportBtn').parentElement.before(backupPassword);const backupPreview=document.createElement('div');backupPreview.id='configPreview';backupPreview.className='row-sub';backupPreview.style.marginTop='10px';$('configImportFile').before(backupPreview);
 const diagnosticResult=document.createElement('pre');diagnosticResult.id='diagnosticResult';diagnosticResult.className='row-sub mono';diagnosticResult.style.cssText='white-space:pre-wrap;margin:10px 0';$('copyDiag').before(diagnosticResult);const diagnosticTools=document.createElement('div');diagnosticTools.className='toolbar';diagnosticTools.innerHTML='<button class="btn" data-diag-action="test-notification">Тест уведомления</button><button class="btn" data-diag-action="test_agent">Тест агента</button><button class="btn" data-diag-action="check_migrations">Проверить миграции</button><button class="btn" data-diag-action="clear_update_cache">Очистить временный кэш</button><button class="btn danger" data-diag-action="restart_backend">Перезапустить backend</button><button class="btn danger" data-diag-action="rollback_update">Откатить обновление</button>';$('copyDiag').before(diagnosticTools);
 const auditFilters=document.createElement('div');auditFilters.className='form-grid';auditFilters.style.marginBottom='12px';auditFilters.innerHTML='<input class="input" id="auditDevice" placeholder="Устройство"><input class="input" id="auditAction" placeholder="Тип действия"><select class="input" id="auditSource"><option value="">Все источники</option><option value="telegram">Telegram</option><option value="pwa">PWA</option><option value="pc">Windows</option><option value="api">API</option><option value="scheduler">Расписание</option></select><select class="input" id="auditResult"><option value="">Все результаты</option><option value="success">Успешно</option><option value="completed">Выполнено</option><option value="failed">Ошибка</option><option value="cancelled">Отменено</option></select><input class="input" id="auditFrom" type="datetime-local"><input class="input" id="auditTo" type="datetime-local"><button class="btn blue full" id="auditApply">Применить фильтры</button>';$('actionAuditList').before(auditFilters);
-const editedOnlyBtn=document.createElement('button');editedOnlyBtn.id='editedOnlyBtn';editedOnlyBtn.className='btn';editedOnlyBtn.textContent='Изменённые';$('deletedOnlyBtn').after(editedOnlyBtn);const mediaOnlyBtn=document.createElement('button');mediaOnlyBtn.id='mediaOnlyBtn';mediaOnlyBtn.className='btn';mediaOnlyBtn.textContent='С медиа';editedOnlyBtn.after(mediaOnlyBtn);
 function metricHtml(m={}){return[['CPU',m.cpu_percent],['Память',m.ram_used_percent],['Диск',m.disk_used_percent]].map(([name,v])=>{v=Math.max(0,Math.min(100,Number(v)||0));return'<div class="metric"><div class="metric-name">'+name+'</div><div class="metric-value">'+Math.round(v)+'%</div><div class="metric-bar"><i style="width:'+v+'%"></i></div></div>'}).join('')}
 function age(iso){if(!iso)return'нет данных';const sec=Math.max(0,(Date.now()-new Date(iso).getTime())/1000);return sec<60?Math.round(sec)+' сек назад':sec<3600?Math.floor(sec/60)+' мин назад':Math.floor(sec/3600)+' ч назад'}
 function versionAtLeast(value,wanted){const a=String(value||'0').split('.').map(Number),b=wanted.split('.').map(Number);for(let i=0;i<3;i++){if((a[i]||0)>(b[i]||0))return true;if((a[i]||0)<(b[i]||0))return false}return true}
@@ -318,8 +534,8 @@ function renderPasskeys(list=[]){$('passkeyList').innerHTML=list.map(x=>'<div cl
 async function deletePasskey(id){try{const purpose='passkey:delete:'+id,proof=await passkeyAction(purpose),r=await api('passkeys/'+encodeURIComponent(id),{method:'DELETE',headers:{'X-XASS-Action-Proof':proof}});if(!r.data?.ok)throw new Error(r.data?.detail||'Не удалось удалить Passkey');toast('Passkey удалён');await loadBoot()}catch(e){if(e?.name!=='NotAllowedError')toast(e.message||'Удаление отменено')}}
 function renderActionAudit(list=[]){const labels={agent_command:'Команда агенту',agent_command_result:'Результат команды',agent_command_cancelled:'Отмена команды',server_update:'Обновление сервера',server_restart:'Перезапуск сервера',passkey_deleted:'Удаление Passkey',passkey_registered:'Регистрация Passkey',sessions_revoked:'Завершение сеансов',config_restored:'Восстановление настроек',scenario_run:'Запуск сценария',diagnostic_action:'Восстановление'};$('actionAuditList').innerHTML=(list||[]).map(x=>{const p=x.payload||{},detail=[p.source||p.channel,p.source_name,p.device,p.scenario_id,p.command,p.status||p.result,p.message,p.error,p.ip_prefix,p.operation_id?'ID '+String(p.operation_id).slice(0,12):''].filter(Boolean).join(' · ');return'<div class="log"><div class="log-meta"><span>'+esc(labels[x.action]||x.action)+' · user '+esc(x.actor_user_id||'—')+'</span><span>'+new Date(x.created_at).toLocaleString('ru-RU')+'</span></div><div class="log-text">'+esc(detail||'Выполнено')+'</div></div>'}).join('')||'<div class="empty">По этим фильтрам событий нет.</div>'}
 async function loadAudit(){const params=new URLSearchParams({limit:'100'}),fields={device:'auditDevice',action:'auditAction',source:'auditSource',result:'auditResult',date_from:'auditFrom',date_to:'auditTo'};for(const [key,id] of Object.entries(fields)){const value=$(id).value;if(value)params.set(key,value)}const r=await api('audit?'+params);if(r.data?.ok)renderActionAudit(r.data.items||[]);else toast(r.data?.detail||'Не удалось загрузить журнал')}$('auditApply').onclick=loadAudit;
-function renderArchiveSummary(a={}){$('archiveSummary').innerHTML=[['Сообщения',a.messages||0],['Удалено',a.deleted||0],['Медиа',a.media||0],['ПК-хранилища',a.targets||0]].map(([name,value])=>'<div class="archive-number"><b>'+esc(value)+'</b><span>'+name+'</span></div>').join('')}
-function renderBoot(data){state.boot=data;state.owner=!!data.user?.is_owner;const version=data.app_version||'';$('appVersion').textContent='XASS '+version;$('headVersion').textContent=version||'—';$('headStatus').textContent='В сети';$('headDot').className='dot ok';$('helloTitle').textContent=(data.user?.first_name?'Привет, '+data.user.first_name+'.':'Система в сети.');$('homeMetrics').innerHTML=metricHtml(data.metrics);$('serverMetrics').innerHTML=metricHtml(data.metrics);$('homeDevices').innerHTML=deviceHtml((data.sources||[]).slice(0,3));$('homeDevices').classList.add('soft');$('deviceList').innerHTML=deviceHtml(data.sources||[],true);bindCommands();renderSettings(data.settings);renderScenarios(data.scenarios||[]);renderMusic(data.status);renderWeather(data.status?.weather);renderInstaller(data.windows_installer||{});renderPasskeys(data.passkeys||[]);renderActionAudit(data.admin_actions||[]);renderArchiveSummary(data.archive||{});$('vkAppId').value=data.vk_app_id||'';$('pwaUrl').value=state.iosPairLink||'Создайте одноразовую ссылку для iPhone';$('botFatherDomain').value=location.hostname;$('homeOpenSite').href=location.origin+'/profile.php';$('serviceList').innerHTML=Object.entries(data.services||{}).map(([name,value])=>'<div class="row"><div class="row-main"><div class="row-title">'+esc(name)+'</div></div><span class="status '+(value==='active'?'':'off')+'">'+esc(value)+'</span></div>').join('')||'<div class="empty">Сервисы не настроены.</div>';$('gate').style.display='none';$('app').hidden=false;$('tabs').hidden=false;$('logoutBtn').style.display=state.pwa?'inline-block':'none';loadPwaReadiness();loadConversations();document.dispatchEvent(new CustomEvent('xass:boot',{detail:data}))}
+function renderArchiveSummary(data={}){window.XASSArchive?.summary(data)}
+function renderBoot(data){state.boot=data;state.owner=!!data.user?.is_owner;const version=data.app_version||'';$('appVersion').textContent='XASS '+version;$('headVersion').textContent=version||'—';$('headStatus').textContent='В сети';$('headDot').className='dot ok';$('helloTitle').textContent=(data.user?.first_name?'Привет, '+data.user.first_name+'.':'Система в сети.');$('homeMetrics').innerHTML=metricHtml(data.metrics);$('serverMetrics').innerHTML=metricHtml(data.metrics);$('homeDevices').innerHTML=deviceHtml((data.sources||[]).slice(0,3));$('homeDevices').classList.add('soft');$('deviceList').innerHTML=deviceHtml(data.sources||[],true);bindCommands();renderSettings(data.settings);renderScenarios(data.scenarios||[]);renderMusic(data.status);renderWeather(data.status?.weather);renderInstaller(data.windows_installer||{});renderPasskeys(data.passkeys||[]);renderActionAudit(data.admin_actions||[]);renderArchiveSummary(data.archive||{});$('vkAppId').value=data.vk_app_id||'';$('pwaUrl').value=state.iosPairLink||'Создайте одноразовую ссылку для iPhone';$('botFatherDomain').value=location.hostname;$('homeOpenSite').href=location.origin+'/profile.php';$('serviceList').innerHTML=Object.entries(data.services||{}).map(([name,value])=>'<div class="row"><div class="row-main"><div class="row-title">'+esc(name)+'</div></div><span class="status '+(value==='active'?'':'off')+'">'+esc(value)+'</span></div>').join('')||'<div class="empty">Сервисы не настроены.</div>';$('gate').style.display='none';$('app').hidden=false;$('tabs').hidden=false;$('logoutBtn').style.display=state.pwa?'inline-block':'none';loadPwaReadiness();document.dispatchEvent(new CustomEvent('xass:boot',{detail:data}))}
 function setHomeDevicesState(phase) {
   const list = $('homeDevices');
   const status = $('homeDevicesStatus');
@@ -356,10 +572,19 @@ function loadBoot() {
     renderScenarioDevices();
     setHomeDevicesState('ready');
     $('logoutAllBtn').style.display = state.pwa ? 'inline-block' : 'none';
-    const shortcut = location.hash.replace(/^#/, '');
-    if (['tools', 'music', 'hermes'].includes(shortcut)) showView(shortcut);
+    if (!state.shortcutHandled) {
+      state.shortcutHandled = true;
+      const shortcut = new URLSearchParams(location.search).get('view') || location.hash.replace(/^#/, '');
+      if (['tools', 'music', 'hermes', 'link', 'models'].includes(shortcut)) showView(shortcut);
+      if (shortcut === 'archive') {
+        showView('tools');
+        loadConversations();
+        requestAnimationFrame(() => $('conversationsRefresh').closest('.section').scrollIntoView());
+      }
+    }
   }).catch(error => {
     setHomeDevicesState('error');
+    if (accessDenied) document.dispatchEvent(new Event('xass:logout'));
     if (!$('app').hidden) {
       $('headStatus').textContent = accessDenied ? 'Нет доступа' : 'Нет связи с сервером';
       $('headDot').className = 'dot bad';
@@ -436,11 +661,17 @@ $('discordSave').onclick=()=>pushSetting('discord_tag',$('discordTag').value,()=
 $('pairBtn').onclick=async function(){this.disabled=true;try{const keys=await XassE2E.ensureOwnerKeys();const r=await api('agents/pair-code',{method:'POST',body:{server_url:location.origin,e2e_public_jwk:keys.publicJwk}});this.disabled=false;if(!r.data?.ok)return toast(r.data?.detail||'Ошибка');state.connection=r.data.connection;$('pairPanel').style.display='block';$('pairCode').textContent=r.data.code;$('pairServerUrl').value=r.data.server_url||location.origin;$('pairExpiry').textContent='Ключ действует '+r.data.ttl_minutes+' мин. Снимки, файлы и буфер шифруются E2E. Обычные команды и их статус обрабатывает сервер.';if(r.data.qr_svg){const previous=$('pairQr').dataset.url;if(previous)URL.revokeObjectURL(previous);const url=URL.createObjectURL(new Blob([r.data.qr_svg],{type:'image/svg+xml'}));$('pairQr').src=url;$('pairQr').dataset.url=url;$('pairQr').classList.add('ready')}}catch(e){this.disabled=false;toast(e.message||'Не удалось создать подключение')}};function connection(){return state.connection?{...state.connection,server_url:$('pairServerUrl').value.trim(),pair_code:$('pairCode').textContent.trim()}:null}$('downloadPairBtn').onclick=()=>{const p=connection();if(!p)return;const url=URL.createObjectURL(new Blob([JSON.stringify(p,null,2)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='xass-connect.xass';a.click();setTimeout(()=>URL.revokeObjectURL(url),700)};$('copyPairBtn').onclick=()=>{const p=connection();if(!p)return;copyText('Сервер: '+p.server_url+'\nКлюч: '+p.pair_code).then(()=>toast('Скопировано'))};
 $('downloadInstallerBtn').onclick=async function(){if(demo)return toast('Демо: загрузка XASS-Setup.exe');this.disabled=true;const fallback=state.boot?.windows_installer?.fallback_url||'';try{const result=await api('agent-installer/ticket');if(!result.data?.ok)throw new Error(result.data?.detail||'Локальный установщик недоступен');const streamUrl='/proxy.php?_binary=1&_p='+encodeURIComponent(result.data.download_path),a=document.createElement('a');a.href=streamUrl;a.download=state.boot?.windows_installer?.file_name||'XASS-Setup.exe';document.body.appendChild(a);a.click();a.remove();toast('Загрузка установщика началась')}catch(e){if(fallback){if(tg?.openLink)tg.openLink(fallback);else window.open(fallback,'_blank');toast('Открываю резервную загрузку GitHub')}else toast(e.message||'Не удалось скачать установщик')}finally{setTimeout(()=>renderInstaller(state.boot.windows_installer||{}),700)}};
 async function loadUpdateStatus(){
+  if (state.boot?.archive?.mode==='synology') return;
   const button=$('runUpdateBtn'),check=$('checkUpdateBtn'),output=$('updateResult');
   button.disabled=true;check.disabled=true;output.style.display='block';output.textContent='Проверяю обновления…';
   try{
     const r=await api('update-status'),d=r.data||{};
     if(r.status!==200||!d.ok)throw new Error(d.detail||'Сервер не ответил на проверку');
+    if(d.managed_by) {
+      output.textContent='XASS '+d.version+' · Обновления сервера устанавливаются в '+d.managed_by+'.';
+      button.hidden=true;
+      return;
+    }
     if(d.errors?.length)throw new Error(d.errors.join('\n'));
     const current=d.current?.short_hash||'не определён',remote=d.remote?.short_hash||'не определён';
     output.textContent=(d.has_updates?'Сервер: доступно изменений: '+(d.commits||[]).length:'Сервер: новых обновлений нет')+'\nВетка: '+(d.branch||'не определена')+' · установлен '+current+' · origin '+remote+'\nЭто проверка серверного кода. Windows-приложение обновляется отдельно в разделе «Обновления» на ПК.';
@@ -450,15 +681,7 @@ async function loadUpdateStatus(){
 }
 $('checkUpdateBtn').onclick=loadUpdateStatus;async function runServerUpdate(){const button=$('runUpdateBtn');button.disabled=true;$('updateResult').style.display='block';$('updateResult').textContent='Подтверждаю и устанавливаю обновление…';try{const proof=await passkeyAction('server:update'),r=await api('run-update',{method:'POST',headers:{'X-XASS-Action-Proof':proof}});if(!r.data?.ok)throw new Error(r.data?.error||r.data?.detail||'Обновление не выполнено');$('updateResult').textContent='Готово\n'+(r.data.steps||[]).join('\n')}catch(e){$('updateResult').textContent='Ошибка: '+(e.message||'нет связи')}finally{button.disabled=false}}$('runUpdateBtn').onclick=()=>ask('Установить обновление сервера? XASS перезапустит только нужный сервис.',ok=>ok&&runServerUpdate());$('restartServerBtn').onclick=()=>ask('Перезапустить backend XASS?',async ok=>{if(!ok)return;try{const proof=await passkeyAction('server:restart'),r=await api('restart',{method:'POST',headers:{'X-XASS-Action-Proof':proof}});if(!r.data?.ok)throw new Error(r.data?.detail||'Перезапуск не запланирован');toast('Перезапуск запланирован')}catch(e){toast(e.message||'Не удалось перезапустить сервер')}});
 function loadLogs(){api('logs?limit=30').then(r=>{$('logList').innerHTML=(r.data?.logs||[]).map(x=>'<div class="log"><div class="log-meta"><span>'+esc(x.chat_title||x.from_username||'XASS')+' · '+esc(x.direction||'')+'</span><span>'+(x.date?new Date(x.date).toLocaleString('ru-RU'):'')+'</span></div><div class="log-text">'+esc(x.text||'')+'</div></div>').join('')||'<div class="empty">Сообщений нет.</div>'})}$('logsBtn').onclick=loadLogs;
-function chatInitials(value){return String(value||'?').trim().split(/\s+/).slice(0,2).map(x=>x[0]||'').join('').toUpperCase()||'?'}
-function filterConversations(){const q=$('conversationSearch').value.trim().toLowerCase(),rows=state.conversations.filter(x=>(!q||String(x.title+' '+x.last_text).toLowerCase().includes(q))&&(!state.deletedOnly||Number(x.deleted)>0)&&(!state.editedOnly||Number(x.edited)>0)&&(!state.mediaOnly||Number(x.media)>0));$('conversationList').innerHTML=rows.map(x=>'<button class="chat-row" data-chat="'+x.chat_id+'"><span class="chat-avatar" data-avatar-chat="'+x.chat_id+'" aria-hidden="true">'+esc(chatInitials(x.title))+'</span><span><span class="chat-title">'+(x.pinned?'📌 ':'')+esc(x.title)+'</span><span class="chat-preview">'+esc(x.last_text||'Нет текста')+'</span></span><span><span class="section-note">'+esc(x.count)+'</span>'+(x.deleted?'<span class="chat-badge"> · удалено '+esc(x.deleted)+'</span>':'')+(x.edited?'<span class="chat-badge"> · изм. '+esc(x.edited)+'</span>':'')+(x.media?'<span class="chat-badge"> · медиа '+esc(x.media)+'</span>':'')+'<span class="chat-pin" role="button" tabindex="0" data-pin-chat="'+x.chat_id+'" data-pinned="'+(!x.pinned)+'">'+(x.pinned?'Открепить':'Закрепить')+'</span></span></button>').join('')||'<div class="empty">Диалоги не найдены.</div>';document.querySelectorAll('.chat-row').forEach(row=>row.onclick=event=>{if(event.target.closest('[data-pin-chat]'))return;openConversation(Number(row.dataset.chat))});document.querySelectorAll('[data-pin-chat]').forEach(pin=>pin.onclick=async event=>{event.stopPropagation();const r=await api('conversations/'+pin.dataset.pinChat+'/pin',{method:'POST',body:{pinned:pin.dataset.pinned==='true'}});if(r.data?.ok)loadConversations();else toast(r.data?.detail||'Не удалось закрепить')});loadConversationAvatars()}
-async function loadConversationAvatars(){for(const url of state.avatarObjectUrls)URL.revokeObjectURL(url);state.avatarObjectUrls=[];const headers={};if(initData)headers['X-Telegram-Init-Data']=initData;const queue=[...document.querySelectorAll('[data-avatar-chat]')].slice(0,18);const loadOne=async holder=>{const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),3500);try{const response=await fetch('/proxy.php?_passthrough=1&_p='+encodeURIComponent('/api/mini/conversations/'+holder.dataset.avatarChat+'/avatar'),{headers,credentials:'include',signal:controller.signal});if(!response.ok)return;const blob=await response.blob();if(!blob.type.startsWith('image/'))return;const url=URL.createObjectURL(blob);state.avatarObjectUrls.push(url);holder.innerHTML='<img src="'+url+'" alt="">'}catch(error){if(error?.name!=='AbortError')console.debug('XASS avatar unavailable',error)}finally{clearTimeout(timer)}};const worker=async()=>{while(queue.length)await loadOne(queue.shift())};await Promise.all(Array.from({length:Math.min(3,queue.length)},worker))}
-let conversationsPromise=null;async function loadConversations(){if(conversationsPromise)return conversationsPromise;conversationsPromise=(async()=>{try{const r=await api('conversations');if(!r.data?.ok)throw new Error(r.data?.detail||'Не удалось загрузить диалоги');state.conversations=r.data.chats||[];renderArchiveSummary(r.data.archive||{});filterConversations()}catch(e){if(!state.conversations.length)$('conversationList').innerHTML='<div class="empty">'+esc(e.message||'Архив временно недоступен')+'</div>';else toast(e.message||'Не удалось обновить архив')}finally{conversationsPromise=null}})();return conversationsPromise}
-async function loadThreadMedia(node){if(node.dataset.loaded||node.dataset.loading)return;node.dataset.loading='1';node.textContent='Загружаю медиа…';try{const headers={};if(initData)headers['X-Telegram-Init-Data']=initData;const response=await fetch('/proxy.php?_binary=1&_p='+encodeURIComponent('/api/mini/media/'+node.dataset.mediaId),{headers,credentials:'include'});if(!response.ok||Number(response.headers.get('X-XASS-Status')||response.status)>=400)throw new Error('media');const blob=await response.blob(),url=URL.createObjectURL(blob),mime=node.dataset.mime||blob.type||'';state.mediaObjectUrls.push(url);node.dataset.loaded='1';if(mime.startsWith('image/'))node.innerHTML='<img class="media-preview" alt="Медиа сообщения">';else if(mime.startsWith('video/'))node.innerHTML='<video class="media-preview" controls preload="metadata"></video>';else if(mime.startsWith('audio/'))node.innerHTML='<audio class="media-preview" controls preload="metadata"></audio>';else node.innerHTML='<a class="media-download" download>Скачать файл</a>';node.firstElementChild.src=url}catch(e){node.textContent='Медиа уже недоступно в Telegram; локальная копия остаётся на выбранных ПК.'}finally{delete node.dataset.loading}}
-function bindThreadMedia(reset=false){if(reset){state.mediaObjectUrls.forEach(URL.revokeObjectURL);state.mediaObjectUrls=[]}document.querySelectorAll('[data-media-id]:not([data-loaded])').forEach(node=>node.onclick=()=>loadThreadMedia(node))}
-function messageBubble(m){return'<div class="bubble '+(m.direction==='outgoing'?'out ':'')+(m.deleted?'deleted':'')+'"><div class="bubble-meta">'+(m.date?new Date(m.date).toLocaleString('ru-RU'):'')+(m.from_username?' · @'+esc(m.from_username):'')+(m.forwarded_from?' · <span class="forwarded-pill">переслано от '+esc(m.forwarded_from)+'</span>':'')+(m.deleted?' · <span class="deleted-pill">удалено</span>':'')+(m.edited?' · изменено':'')+(m.media_group_id?' · альбом '+esc(m.media_group_id):'')+'</div>'+(m.reply?'<div class="bubble-reply">Ответ '+(m.reply.from_username?'@'+esc(m.reply.from_username)+' · ':'')+esc(m.reply.text||'Сообщение недоступно')+'</div>':'')+'<div class="bubble-text">'+esc(m.text||'Медиа / сообщение без текста')+'</div>'+(m.reactions?.length?'<div class="channel-list">'+m.reactions.map(x=>'<span>'+esc(x.reaction||x)+' '+(x.actor?'· '+x.actor:'')+'</span>').join('')+'</div>':'')+(m.media?.length?'<div class="bubble-media">Файлов: '+m.media.length+' · постоянные копии находятся на выбранных ПК‑агентах</div><div class="bubble-media-files">'+m.media.map(file=>'<button class="media-download" type="button" data-media-id="'+esc(file.id)+'" data-mime="'+esc(file.mime_type||'')+'">Открыть '+esc(file.type||'медиа')+'</button>').join('')+'</div>':'')+(m.revisions?.length>1?'<details class="agent-details"><summary>История изменений</summary>'+m.revisions.map(x=>'<div class="log"><div class="log-meta">'+esc(x.event)+' · '+new Date(x.date).toLocaleString('ru-RU')+'</div><div class="log-text">'+esc(x.text||'—')+'</div></div>').join('')+'</details>':'')+'</div>'}
-async function openConversation(chatId,before=0){const prepend=before>0,r=await api('conversations/'+encodeURIComponent(chatId)+'?limit=150&before='+before+'&deleted_only='+(state.deletedOnly?'true':'false')+'&edited_only='+(state.editedOnly?'true':'false')+'&media_only='+(state.mediaOnly?'true':'false'));if(!r.data?.ok)return toast(r.data?.detail||'Не удалось открыть переписку');state.activeChat=chatId;const chat=state.conversations.find(x=>Number(x.chat_id)===chatId),messages=r.data.messages||[],html=messages.map(messageBubble).join('');$('threadTitle').textContent=chat?.title||String(chatId);$('conversationList').style.display='none';$('conversationThread').classList.add('show');if(prepend)$('threadMessages').insertAdjacentHTML('afterbegin',html);else $('threadMessages').innerHTML=html||'<div class="empty">Сообщений здесь пока нет.</div>';state.threadBefore=messages[0]?.id||state.threadBefore||0;state.threadHasMore=!!r.data.has_more&&!!messages.length;$('threadMore').style.display=state.threadHasMore?'block':'none';bindThreadMedia(!prepend)}
-$('threadMore').onclick=()=>state.activeChat&&state.threadBefore&&openConversation(state.activeChat,state.threadBefore);$('threadBack').onclick=()=>{$('conversationThread').classList.remove('show');$('conversationList').style.display='block';state.mediaObjectUrls.forEach(URL.revokeObjectURL);state.mediaObjectUrls=[];state.activeChat=null;state.threadBefore=0};$('conversationSearch').addEventListener('input',filterConversations);$('conversationsRefresh').onclick=loadConversations;function toggleConversationFilter(key,button,label){state[key]=!state[key];button.classList.toggle('blue',state[key]);button.textContent=state[key]?'Показаны: '+label:label;state.activeChat?openConversation(state.activeChat):filterConversations()}$('deletedOnlyBtn').onclick=()=>toggleConversationFilter('deletedOnly',$('deletedOnlyBtn'),'Удалённые');$('editedOnlyBtn').onclick=()=>toggleConversationFilter('editedOnly',$('editedOnlyBtn'),'Изменённые');$('mediaOnlyBtn').onclick=()=>toggleConversationFilter('mediaOnly',$('mediaOnlyBtn'),'С медиа');
+function loadConversations(){return window.XASSArchive?.refresh()}
 function passkeyErrorMessage(error){
   if(error?.name==='NotAllowedError')return 'Проверка отменена или время истекло. Нажмите ещё раз.';
   if(error?.name==='InvalidStateError')return 'Этот ключ уже добавлен. Используйте его для входа или выберите другое устройство.';
@@ -492,7 +715,7 @@ function updateProfilePreview(){const name=$('siteName').value.trim()||'XASS',ti
 function setProfileDirty(dirty){state.profileDirty=dirty;$('profileSaveState').textContent=dirty?'Есть изменения':'Сохранено';$('profileSaveState').classList.toggle('changed',dirty);$('saveDockText').textContent=dirty?'Изменения ещё не сохранены':'Все изменения сохранены';try{dirty?tg?.enableClosingConfirmation?.():tg?.disableClosingConfirmation?.()}catch(e){}}
 function markProfileDirty(){setProfileDirty(true);updateProfilePreview()}
 const PROFILE_DRAFT_KEY='xass-profile-draft-v1';function readProfileDraft(){try{return JSON.parse(localStorage.getItem(PROFILE_DRAFT_KEY)||'null')}catch(e){return null}}function applyProfileDraft(draft){const p=draft?.profile||{},c=draft?.site_config||{};for(const [id,key] of [['siteName','name'],['siteUsername','username'],['siteTitle','title'],['siteBio','bio'],['siteTelegram','telegram_url'],['siteAvatar','avatar_url'],['siteQuote','quote']])if(key in p)$(id).value=p[key]||'';$('siteStack').value=(p.stack||[]).join(', ');$('siteLinks').value=(p.links||[]).map(x=>(x.label||'')+' | '+(x.url||'')).join('\n');if(/^#[0-9a-f]{6}$/i.test(c.accent_color||''))$('siteAccent').value=c.accent_color;const widgets=new Set(c.widgets||[]);document.querySelectorAll('[data-site-widget]').forEach(input=>input.checked=widgets.has(input.dataset.siteWidget));setAvatarPreview($('siteAvatar').value);markProfileDirty();toast('Черновик восстановлен')}
-function renderSite(data){state.site=data;const p=data.profile||{},c=data.site_config||{},widgets=new Set(c.widgets||['about','quotes','music','weather','projects','contacts']);for(const [id,key] of [['siteName','name'],['siteUsername','username'],['siteTitle','title'],['siteBio','bio'],['siteTelegram','telegram_url'],['siteAvatar','avatar_url'],['siteQuote','quote']])$(id).value=p[key]||'';setAvatarPreview(p.avatar_url);$('siteStack').value=(p.stack||[]).join(', ');$('siteLinks').value=(p.links||[]).map(x=>(x.label||'')+' | '+(x.url||'')).join('\n');$('siteAccent').value=/^#[0-9a-f]{6}$/i.test(c.accent_color||'')?c.accent_color:'#376dff';document.querySelectorAll('[data-site-widget]').forEach(input=>input.checked=widgets.has(input.dataset.siteWidget));updateProfilePreview();setProfileDirty(false);renderProjects(data.projects||[]);loadQuotes();const url=data.public_url||location.origin+'/profile.php';$('homeOpenSite').href=url}
+function renderSite(data){state.site=data;$('publicationBar').hidden=!data.publication_available;const p=data.profile||{},c=data.site_config||{},widgets=new Set(c.widgets||['about','quotes','music','weather','projects','contacts']);for(const [id,key] of [['siteName','name'],['siteUsername','username'],['siteTitle','title'],['siteBio','bio'],['siteTelegram','telegram_url'],['siteAvatar','avatar_url'],['siteQuote','quote']])$(id).value=p[key]||'';setAvatarPreview(p.avatar_url);$('siteStack').value=(p.stack||[]).join(', ');$('siteLinks').value=(p.links||[]).map(x=>(x.label||'')+' | '+(x.url||'')).join('\n');$('siteAccent').value=/^#[0-9a-f]{6}$/i.test(c.accent_color||'')?c.accent_color:'#376dff';document.querySelectorAll('[data-site-widget]').forEach(input=>input.checked=widgets.has(input.dataset.siteWidget));updateProfilePreview();setProfileDirty(false);renderProjects(data.projects||[]);loadQuotes();const url=data.public_url||location.origin+'/profile.php';$('homeOpenSite').href=url}
 function loadSite(){api('site').then(r=>{if(!r.data?.ok)return toast(r.data?.detail||'Ошибка сайта');renderSite(r.data);if(state.draftPrompted)return;state.draftPrompted=true;const draft=readProfileDraft();if(draft?.profile)ask('На этом устройстве найден черновик профиля. Восстановить его?',ok=>ok&&applyProfileDraft(draft))})}
 function profilePayload(){return{name:$('siteName').value,username:$('siteUsername').value,title:$('siteTitle').value,bio:$('siteBio').value,telegram_url:$('siteTelegram').value,avatar_url:$('siteAvatar').value,quote:$('siteQuote').value,stack:$('siteStack').value.split(',').map(x=>x.trim()).filter(Boolean),links:$('siteLinks').value.split('\n').map(line=>{const parts=line.split('|');return{label:(parts.shift()||'').trim(),url:parts.join('|').trim()}}).filter(x=>x.label&&x.url)}}
 function siteConfigPayload(){return{accent_color:$('siteAccent').value,widgets:[...document.querySelectorAll('[data-site-widget]:checked')].map(input=>input.dataset.siteWidget)}}
@@ -503,8 +726,102 @@ function drawAvatarCrop(){const image=state.cropImage;if(!image)return;const can
 function closeAvatarCrop(){if(state.cropUrl)URL.revokeObjectURL(state.cropUrl);state.cropUrl='';state.cropImage=null;$('cropScreen').classList.remove('show');$('siteAvatarFile').value=''}
 async function uploadCroppedAvatar(blob){$('chooseAvatarBtn').disabled=true;$('chooseAvatarBtn').textContent='Загружаю…';try{if(demo){$('siteAvatar').value='demo-avatar';setAvatarPreview(URL.createObjectURL(blob));toast('Демо: аватар кадрирован');return}const headers={'Content-Type':'image/jpeg'};if(initData)headers['X-Telegram-Init-Data']=initData;const response=await fetch('/proxy.php?_passthrough=1&_p='+encodeURIComponent('/api/mini/site/avatar'),{method:'POST',headers,body:blob,credentials:'include'}),data=await response.json();if(!response.ok||!data?.ok)throw new Error(data?.detail||'Ошибка загрузки');$('siteAvatar').value=data.avatar_url;setAvatarPreview(data.avatar_url);if(state.site)state.site.profile=data.profile;toast('Аватар обрезан и опубликован');haptic('medium')}catch(e){setAvatarPreview(state.site?.profile?.avatar_url||'');toast(e.message||'Не удалось загрузить аватар')}finally{$('chooseAvatarBtn').disabled=false;$('chooseAvatarBtn').textContent='Выбрать из галереи'}}
 $('siteAvatarFile').addEventListener('change',()=>{const file=$('siteAvatarFile').files?.[0];if(!file)return;if(file.size>8*1024*1024){$('siteAvatarFile').value='';return toast('Файл больше 8 МБ')}if(!/^image\/(jpeg|png|webp)$/i.test(file.type)){ $('siteAvatarFile').value='';return toast('Нужен JPG, PNG или WebP')}state.cropUrl=URL.createObjectURL(file);const image=new Image();image.onload=()=>{state.cropImage=image;for(const id of ['cropZoom','cropX','cropY'])$(id).value=id==='cropZoom'?'1':'0';drawAvatarCrop();$('cropScreen').classList.add('show')};image.onerror=()=>{closeAvatarCrop();toast('Не удалось прочитать изображение')};image.src=state.cropUrl});for(const id of ['cropZoom','cropX','cropY'])$(id).addEventListener('input',drawAvatarCrop);$('cropCancel').onclick=closeAvatarCrop;$('cropApply').onclick=()=>{$('cropApply').disabled=true;$('avatarCropCanvas').toBlob(async blob=>{try{if(!blob)throw new Error('Не удалось обрезать изображение');closeAvatarCrop();await uploadCroppedAvatar(blob)}catch(e){toast(e.message)}finally{$('cropApply').disabled=false}},'image/jpeg',.9)};
-function renderProjects(list){state.site=state.site||{};state.site.projects=list;$('projectList').innerHTML=list.map((p,index)=>'<div class="project"><div class="project-head"><div><div class="project-name">'+esc(p.title)+'</div><div class="project-desc">'+esc(p.description||p.subtitle||'Без описания')+'</div></div><span class="status">'+esc(p.status||'dev')+'</span></div><div class="device-actions"><button class="btn move-project" data-id="'+esc(p.id)+'" data-direction="up" aria-label="Поднять проект" '+(index===0?'disabled':'')+'>↑</button><button class="btn move-project" data-id="'+esc(p.id)+'" data-direction="down" aria-label="Опустить проект" '+(index===list.length-1?'disabled':'')+'>↓</button><button class="btn edit-project" data-id="'+esc(p.id)+'">Изменить</button><button class="btn danger delete-project" data-id="'+esc(p.id)+'">Удалить</button></div></div>').join('')||'<div class="empty">Проектов пока нет.</div>';document.querySelectorAll('.move-project').forEach(b=>b.onclick=async()=>{b.disabled=true;try{const r=await api('site/projects/'+encodeURIComponent(b.dataset.id)+'/move',{method:'POST',body:{direction:b.dataset.direction}});if(!r.data?.ok)throw new Error(r.data?.detail||'Не удалось изменить порядок');renderProjects(r.data.projects||[])}catch(e){b.disabled=false;toast(e.message)}});document.querySelectorAll('.edit-project').forEach(b=>b.onclick=()=>openProject(list.find(p=>p.id===b.dataset.id)||{}));document.querySelectorAll('.delete-project').forEach(b=>b.onclick=()=>ask('Удалить проект?',ok=>ok&&api('site/projects/'+encodeURIComponent(b.dataset.id),{method:'DELETE'}).then(r=>r.data?.ok&&renderProjects(r.data.projects))))}
-function openProject(p={}){const y=new Date().getFullYear();$('projectForm').style.display='block';$('projectFormTitle').textContent=p.id?'Редактировать проект':'Новый проект';$('projectId').value=p.id||'';$('projectTitle').value=p.title||'';$('projectStatus').value=p.status||'dev';$('projectSubtitle').value=p.subtitle||'';$('projectDescription').value=p.description||'';$('projectUrl').value=p.url||'';$('projectFrom').value=p.years?.from||y;$('projectTo').value=p.years?.to||y;$('projectTags').value=(p.tags||[]).join(', ');$('projectCover').value=p.cover?.src||'';$('projectCoverFile').value='';$('projectFeatured').checked=!!p.featured;$('projectForm').scrollIntoView({behavior:'smooth'})}function projectPayload(){return{id:$('projectId').value,title:$('projectTitle').value,status:$('projectStatus').value,subtitle:$('projectSubtitle').value,description:$('projectDescription').value,url:$('projectUrl').value,year_from:Number($('projectFrom').value),year_to:Number($('projectTo').value),tags:$('projectTags').value.split(',').map(x=>x.trim()).filter(Boolean),cover_type:'image',cover_src:$('projectCover').value,featured:$('projectFeatured').checked}}async function uploadProjectCover(projectId,file){if(file.size>10*1024*1024)throw new Error('Обложка больше 10 МБ');if(!/^image\/(jpeg|png|webp)$/i.test(file.type))throw new Error('Нужен JPG, PNG или WebP');const headers={'Content-Type':file.type};if(initData)headers['X-Telegram-Init-Data']=initData;const response=await fetch('/proxy.php?_passthrough=1&_p='+encodeURIComponent('/api/mini/site/projects/'+projectId+'/cover'),{method:'POST',headers,body:file,credentials:'include'}),data=await response.json().catch(()=>({}));if(!response.ok||!data?.ok)throw new Error(data?.detail||'Не удалось загрузить обложку');return data}$('newProjectBtn').onclick=()=>openProject();$('cancelProjectBtn').onclick=()=>{$('projectForm').style.display='none'};$('saveProjectBtn').onclick=async function(){if(!$('projectTitle').value.trim())return toast('Введите название');const file=$('projectCoverFile').files?.[0];this.disabled=true;this.textContent='Сохраняю…';try{let r=await api('site/projects',{method:'POST',body:projectPayload()});if(!r.data?.ok)throw new Error(r.data?.detail||'Проект не сохранён');if(file){r={data:await uploadProjectCover(r.data.project.id,file)};$('projectCover').value=r.data.cover_url}renderProjects(r.data.projects||[]);$('projectForm').style.display='none';toast(file?'Проект и обложка сохранены':'Проект сохранён')}catch(e){toast(e.message||'Ошибка сохранения')}finally{this.disabled=false;this.textContent='Сохранить'}};
+function renderProjects(list){state.site=state.site||{};state.site.projects=list;$('publishPreview').hidden=true;$('projectList').innerHTML=list.map((p,index)=>'<div class="project"><div class="project-head"><div><div class="project-name">'+esc(p.title)+'</div><div class="project-desc">'+esc(p.description||p.subtitle||'Без описания')+'</div></div><span class="status">'+esc(p.status||'dev')+'</span></div><div class="device-actions"><button class="btn move-project" data-id="'+esc(p.id)+'" data-direction="up" aria-label="Поднять проект" '+(index===0?'disabled':'')+'>↑</button><button class="btn move-project" data-id="'+esc(p.id)+'" data-direction="down" aria-label="Опустить проект" '+(index===list.length-1?'disabled':'')+'>↓</button><button class="btn edit-project" data-id="'+esc(p.id)+'">Изменить</button><button class="btn danger delete-project" data-id="'+esc(p.id)+'">Удалить</button></div></div>').join('')||'<div class="empty">Проектов пока нет.</div>';document.querySelectorAll('.move-project').forEach(b=>b.onclick=async()=>{b.disabled=true;try{const r=await api('site/projects/'+encodeURIComponent(b.dataset.id)+'/move',{method:'POST',body:{direction:b.dataset.direction}});if(!r.data?.ok)throw new Error(r.data?.detail||'Не удалось изменить порядок');renderProjects(r.data.projects||[])}catch(e){b.disabled=false;toast(e.message)}});document.querySelectorAll('.edit-project').forEach(b=>b.onclick=()=>openProject(list.find(p=>p.id===b.dataset.id)||{}));document.querySelectorAll('.delete-project').forEach(b=>b.onclick=()=>ask('Удалить проект?',ok=>ok&&api('site/projects/'+encodeURIComponent(b.dataset.id),{method:'DELETE'}).then(r=>r.data?.ok&&renderProjects(r.data.projects))))}
+$('previewProjects').onclick=async function(){
+  this.disabled=true;
+  const panel=$('publishPreview');
+  try {
+    const r=await api('site/projects/preview');
+    if(!r.data?.ok)throw Error(projectError(r.data?.detail,'Не удалось подготовить предпросмотр.'));
+    const {revision,projects,current}=r.data;
+    const headline=document.createElement('h3');
+    headline.textContent=current?'На сайте уже эта версия':'На сайте будут показаны проекты: '+projects.length;
+    panel.replaceChildren(headline);
+    for(const project of projects){
+      const section=document.createElement('section'),title=document.createElement('strong');
+      title.textContent=project.title;
+      section.append(title);
+      for(const field of [project.subtitle,project.description,project.url,project.tags.join(', '),project.status+' · '+project.years.from+'–'+project.years.to+(project.cover.src?' · с обложкой':'')]){
+        if(!field)continue;
+        const paragraph=document.createElement('p');paragraph.textContent=field;section.append(paragraph);
+      }
+      panel.append(section);
+    }
+    if(!current){
+      const publish=document.createElement('button');
+      publish.className='btn primary';publish.textContent='Опубликовать на сайте';
+      publish.onclick=()=>ask('Заменить публичный список проектов на redvps.site? На сайте будет проектов: '+projects.length+'.',async ok=>{
+        if(!ok||publish.disabled||panel.hidden||!publish.isConnected)return;
+        publish.disabled=true;
+        try{
+          const proof=await passkeyAction('projects:publish',{revision});
+          const result=await api('site/projects/publish',{method:'POST',body:{revision},headers:proof?{'X-XASS-Action-Proof':proof}:{}});
+          if(!result.data?.ok)throw Error(projectError(result.data?.detail,'Не удалось опубликовать проекты.'));
+          panel.hidden=true;toast('Опубликовано проектов: '+result.data.count);
+        }catch(e){if(e.name!=='NotAllowedError')toast(e.message)}
+        finally{publish.disabled=false}
+      });
+      panel.append(publish);
+    }
+    panel.hidden=false;
+    panel.scrollIntoView({block:'start'});
+  }catch(e){toast(e.message)}finally{this.disabled=false}
+};
+
+function openProject(p={}){$('projectNotice').hidden=true;const y=new Date().getFullYear();$('projectForm').style.display='block';$('projectFormTitle').textContent=p.id?'Редактировать проект':'Новый проект';$('projectId').value=p.id||'';$('projectTitle').value=p.title||'';$('projectStatus').value=p.status||'dev';$('projectSubtitle').value=p.subtitle||'';$('projectDescription').value=p.description||'';$('projectUrl').value=p.url||'';$('projectFrom').value=p.years?.from||y;$('projectTo').value=p.years?.to||y;$('projectTags').value=(p.tags||[]).join(', ');$('projectCover').value=p.cover?.src||'';$('projectCoverFile').value='';$('projectFeatured').checked=!!p.featured;$('projectForm').scrollIntoView({behavior:'smooth'})}
+function projectPayload(){return{id:$('projectId').value,title:$('projectTitle').value,status:$('projectStatus').value,subtitle:$('projectSubtitle').value,description:$('projectDescription').value,url:$('projectUrl').value.trim(),year_from:Number($('projectFrom').value||new Date().getFullYear()),year_to:Number($('projectTo').value||$('projectFrom').value||new Date().getFullYear()),tags:$('projectTags').value.split(',').map(x=>x.trim()).filter(Boolean),cover_type:'image',cover_src:$('projectCover').value,featured:$('projectFeatured').checked}}
+function projectError(detail,fallback) {
+  if(typeof detail==='string' && detail.trim())return detail;
+  const labels={title:'Название',url:'Ссылка',subtitle:'Подзаголовок',description:'Описание',year_from:'Год начала',year_to:'Год окончания',tags:'Теги',cover_src:'Ссылка на обложку',status:'Статус',id:'Идентификатор'};
+  const issue=Array.isArray(detail)?detail[0]:detail;
+  if(!issue || typeof issue!=='object')return fallback;
+  const field=issue.loc?.find(x=>Object.hasOwn(labels,x)), label=labels[field]||'Данные проекта';
+  if(field==='year_to'||field==='year_from')return label+': укажите год от 1970 до 2100.';
+  if(issue.ctx?.max_length)return label+': превышено ограничение '+Number(issue.ctx.max_length)+'.';
+  if(typeof issue.message==='string')return issue.message;
+  return label+': проверьте заполнение поля.';
+}
+async function uploadProjectCover(projectId,file) {
+  const headers={'Content-Type':file.type};
+  if(initData)headers['X-Telegram-Init-Data']=initData;
+  const response=await fetch('/proxy.php?_passthrough=1&_p='+encodeURIComponent('/api/mini/site/projects/'+encodeURIComponent(projectId)+'/cover'),{method:'POST',headers,body:file,credentials:'include'});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok||!data?.ok)throw new Error(projectError(data?.detail,response.status===413?'Файл больше ограничения сервера.':'Не удалось загрузить обложку.'));
+  return data;
+}
+$('newProjectBtn').onclick=()=>openProject();
+$('cancelProjectBtn').onclick=()=>{$('projectForm').style.display='none'};
+$('saveProjectBtn').onclick=async function(){
+  const file=$('projectCoverFile').files?.[0], note=$('projectNotice'), body=projectPayload();
+  note.hidden=true;
+  this.disabled=true;
+  this.textContent='Сохраняю…';
+  let saved=false;
+  try{
+    if(!body.title.trim())throw Error('Введите название проекта.');
+    if(file?.size>10*1024*1024)throw Error('Обложка больше 10 МБ.');
+    if(file&&!/^image\/(jpeg|png|webp)$/i.test(file.type))throw Error('Используйте JPEG, PNG или WebP.');
+    if(![body.year_to,body.year_from].every(y=>Number.isInteger(y)&&y>=1970&&y<=2100))throw Error('Укажите год от 1970 до 2100.');
+    if(body.year_to<body.year_from)throw Error('Год окончания не может быть раньше начала.');
+    let r=await api('site/projects',{method:'POST',body});
+    if(!r.data?.ok||!r.data?.project?.id)throw Error(projectError(r.data?.detail,'Проект не сохранён.'));
+    saved=true;
+    $('projectId').value=r.data.project.id;
+    $('projectUrl').value=r.data.project.url||'';
+    renderProjects(r.data.projects||[]);
+    if(file){
+      const cover=await uploadProjectCover(r.data.project.id,file);
+      $('projectCover').value=cover.cover_url;
+      renderProjects(cover.projects||[]);
+    }
+    $('projectForm').style.display='none';
+    toast(file?'Проект и обложка сохранены':'Проект сохранён');
+  }catch(e){
+    note.textContent=(saved?'Проект уже сохранён. Повторите загрузку обложки. ':'')+(e.message||'Ошибка сохранения.');
+    note.hidden=false;
+    note.scrollIntoView({block:'nearest'});
+  }finally{this.disabled=false;this.textContent='Сохранить'}
+};
 function telegramHealth(t) {
     if (!t.configured) return 'не настроен';
     const p = t.polling;
@@ -518,10 +835,17 @@ function telegramHealth(t) {
     return parts.join(' · ');
 }
 async function loadDiagnostics(copy=false){try{const r=await api('diagnostics');if(!r.data?.ok)throw new Error(r.data?.detail||'Диагностика недоступна');const d=r.data,text=['Backend XASS '+d.app_version,'База: '+d.database.status,'Сайт: '+d.connection.status+(d.connection.latency_ms!=null?' · '+d.connection.latency_ms+' мс':''),'Telegram: '+telegramHealth(d.telegram),'Архив: '+d.archive.targets+' хранилищ · '+d.archive.media+' медиа','Диск: '+valueText(d.storage.disk_used_percent,'%')+' · свободно '+valueText(d.storage.disk_free_gb,' ГБ'),'Обновления: '+(d.updates.has_updates?'доступны':'актуально'),'Конфигурация: '+(d.configuration.ok?'OK':d.configuration.issues.join('; '))].join('\n');$('diagnosticResult').textContent=text;if(copy)await copyText(JSON.stringify(d,null,2));if(copy)toast('Безопасный отчёт скопирован')}catch(e){$('diagnosticResult').textContent=e.message||'Ошибка диагностики';toast(e.message)}}$('copyDiag').onclick=()=>loadDiagnostics(true);document.querySelectorAll('[data-diag-action]').forEach(btn=>btn.onclick=()=>{const action=btn.dataset.diagAction,run=async()=>{btn.disabled=true;try{if(action==='test-notification'){const r=await api('diagnostics/test-notification',{method:'POST'});if(!r.data?.ok)throw new Error(r.data?.detail||'Тест не выполнен');toast('Тестовое уведомление создано');loadNotifications();return}const dangerous=['restart_backend','rollback_update'].includes(action),proof=dangerous?await passkeyAction('diagnostics:'+action):'',source=(state.boot?.sources||[]).find(x=>x.is_online)?.source_name||'',r=await api('diagnostics/action',{method:'POST',headers:{'X-XASS-Action-Proof':proof},body:{action,source_name:source}});if(!r.data?.ok)throw new Error(r.data?.detail||'Действие не выполнено');toast(r.data.message||'Готово');loadDiagnostics()}catch(e){if(e?.name!=='NotAllowedError')toast(e.message)}finally{btn.disabled=false}};['restart_backend','rollback_update'].includes(action)?ask('Выполнить опасное действие восстановления?',ok=>ok&&run()):run()});
-$('logoutBtn').onclick=()=>pwaApi('logout',{method:'POST'}).then(()=>location.reload());
-$('logoutAllBtn').onclick=()=>ask('Завершить все standalone-сеансы XASS? На каждом устройстве потребуется новый вход.',async ok=>{if(!ok)return;try{const proof=await passkeyAction('sessions:logout-all'),r=await pwaApi('logout-all',{method:'POST',headers:{'X-XASS-Action-Proof':proof}});if(!r.data?.ok)throw new Error(r.data?.detail||'Не удалось завершить сеансы');location.reload()}catch(e){if(e?.name!=='NotAllowedError')toast(e.message)}});
+$('logoutBtn').onclick=()=>{document.dispatchEvent(new Event('xass:logout'));return pwaApi('logout',{method:'POST'}).then(()=>location.reload())};
+$('logoutAllBtn').onclick=()=>ask('Завершить все standalone-сеансы XASS? На каждом устройстве потребуется новый вход.',async ok=>{if(!ok)return;try{const proof=await passkeyAction('sessions:logout-all'),r=await pwaApi('logout-all',{method:'POST',headers:{'X-XASS-Action-Proof':proof}});if(!r.data?.ok)throw new Error(r.data?.detail||'Не удалось завершить сеансы');document.dispatchEvent(new Event('xass:logout'));location.reload()}catch(e){if(e?.name!=='NotAllowedError')toast(e.message)}});
 $('revokePairBtn').onclick=()=>ask('Отозвать активный код привязки? Уже использованный код всё равно нельзя применить повторно.',async ok=>{if(!ok)return;const r=await api('agents/pair-code/revoke',{method:'POST'});if(r.data?.ok){$('pairPanel').style.display='none';toast('Код привязки отозван')}else toast(r.data?.detail||'Не удалось отозвать код')});
-function loginReadiness(config={}){const req=config.requirements||{},labels={bot_token:'BOT_TOKEN найден',bot_username:'Бот определён',owner_user_id:'OWNER_USER_ID настроен',https:'HTTPS доступен'},rows=Object.keys(labels).map(key=>'<div class="ready-row '+(req[key]?'ok':'bad')+'"><span class="ready-icon">'+(req[key]?'✓':'!')+'</span><span>'+labels[key]+'</span></div>').join('');return'<div class="login-readiness"><h3>Локальная готовность XASS</h3><p>Это отдельная проверка сервера. Состояние /setdomain может подтвердить только Telegram.</p>'+rows+'</div>'}
+function loginReadiness(config={}){
+  if (config.mini_app_signed_login) {
+    const username = String(config.bot_username || '');
+    const link = /^[a-zA-Z0-9_]{5,32}$/.test(username)
+      ? '<a class="btn primary" href="https://t.me/'+username+'?start=webapp" rel="noopener noreferrer">Открыть XASS в Telegram</a>' : '';
+    return '<div class="login-readiness"><h3>Вход через Telegram</h3><p>Откройте личный чат с ботом и нажмите «Открыть XASS».</p>'+link+'</div>';
+  }
+  const req=config.requirements||{},labels={bot_token:'BOT_TOKEN найден',bot_username:'Бот определён',owner_user_id:'OWNER_USER_ID настроен',https:'HTTPS доступен'},rows=Object.keys(labels).map(key=>'<div class="ready-row '+(req[key]?'ok':'bad')+'"><span class="ready-icon">'+(req[key]?'✓':'!')+'</span><span>'+labels[key]+'</span></div>').join('');return'<div class="login-readiness"><h3>Локальная готовность XASS</h3><p>Это отдельная проверка сервера. Состояние /setdomain может подтвердить только Telegram.</p>'+rows+'</div>'}
 async function initPwa(){$('deny').style.display='none';$('login').style.display='none';$('loader').style.display='flex';try{const pairToken=new URLSearchParams(location.hash.replace(/^#/,''));const token=pairToken.get('pair')||'';if(token){const exchange=await pwaApi('exchange',{method:'POST',body:{token}});if(exchange.status!==200||!exchange.data?.ok)throw new Error(exchange.data?.detail||'Одноразовая ссылка недействительна');history.replaceState(null,'',location.pathname+location.search);return loadBoot()}const r=await pwaApi('config');if(r.status!==200||!r.data?.ok)throw new Error(r.data?.detail||'Не удалось проверить вход');const config=r.data;state.pwaConfig=config;if(config.authenticated)return loadBoot();$('loader').style.display='none';$('login').style.display='block';$('telegramWidget').replaceChildren();$('passkeyLoginBtn').style.display=config.passkey_available?'block':'none';$('passkeyLoginBtn').onclick=async()=>{const button=$('passkeyLoginBtn');button.disabled=true;try{await passkeyAuthenticate('login');$('login').style.display='none';$('loader').style.display='flex';await loadBoot()}catch(e){toast(passkeyErrorMessage(e))}finally{button.disabled=false}};if(!config.login_ready){$('telegramWidget').innerHTML=loginReadiness(config)+'<div class="ios-help">Откройте свежую одноразовую ссылку, созданную внутри Telegram Mini App — для неё BotFather не нужен.</div>';return}window.onTelegramAuth=async user=>{try{const login=await pwaApi('login',{method:'POST',body:user});if(login.status!==200||!login.data?.ok)throw new Error(login.data?.detail||'Вход отклонён');$('login').style.display='none';$('loader').style.display='flex';await loadBoot()}catch(e){toast(e.message)}};const script=document.createElement('script');script.async=true;script.src='https://telegram.org/js/telegram-widget.js?22';script.dataset.telegramLogin=config.bot_username;script.dataset.size='large';script.dataset.userpic='false';script.dataset.radius='12';script.dataset.onauth='onTelegramAuth(user)';script.onerror=()=>{$('telegramWidget').innerHTML='<div class="login-readiness"><h3>Виджет Telegram не загрузился</h3><p>Вернитесь в Telegram Mini App и создайте одноразовую ссылку для iPhone. Она работает без Login Widget и проверки /setdomain.</p></div>'};$('telegramWidget').appendChild(script)}catch(e){showDeny(e.message||'Не удалось войти')}}
 function updateOnlineState(){if(!$('app').hidden){$('headStatus').textContent=navigator.onLine?'Проверка связи…':'Нет интернета';$('headDot').className='dot'}}window.addEventListener('online',()=>{updateOnlineState();if(!$('app').hidden||initData)loadBoot();else initPwa()});window.addEventListener('offline',()=>{updateOnlineState();toast('Нет интернета — данные на экране могли устареть')});
 function setupServiceWorker(){
@@ -552,9 +876,19 @@ demo||initData?loadBoot():initPwa();
 </script>
 <script src="/assets/xass-e2e.js?v=0140"></script>
 <script src="/assets/miniapp-control-center.js?v=0191"></script>
-<script src="/assets/miniapp-music.js?v=0170"></script>
+<script src="/assets/miniapp-music.js?v=0220"></script>
+<script src="/assets/miniapp-presentation.js?v=0220"></script>
 <script src="/assets/miniapp-hermes.js?v=0171"></script>
 <script src="/assets/miniapp-server-migration.js?v=0140"></script>
 <script src="/assets/miniapp-device-key.js?v=0140"></script>
 <script src="/assets/miniapp-themes.js?v=0170"></script>
+<script src="/assets/miniapp-xaips.js?v=0220"></script>
+<script src="/assets/miniapp-channel.js?v=0220"></script>
+<script src="/assets/miniapp-transfer.js?v=0220"></script>
+<script src="/assets/miniapp-screen.js?v=0220"></script>
+<script src="/assets/miniapp-link.js?v=0220"></script>
+<script src="/assets/miniapp-models.js?v=0220"></script>
+<script src="/assets/miniapp-archive.js?v=0221"></script>
+<script src="/assets/miniapp-assistant.js?v=0220"></script>
+<script src="/assets/miniapp-studio.js?v=0221"></script>
 </body></html>

@@ -523,6 +523,9 @@ def read_changelog_excerpt(*, repo_root: Path | None = None, max_lines: int = 80
 
 
 def get_update_status(settings: Settings, *, include_release_notes: bool = True) -> UpdateStatus:
+    if getattr(settings, "telegram_mini_bot_id", 0):
+        return UpdateStatus(branch="Synology", current=None, remote=None, has_updates=False,
+                            commits=[], release=None, changelog_excerpt=None, errors=[])
     root = _repo_root()
     errors: list[str] = []
     release = get_latest_release_notes(settings) if include_release_notes else None

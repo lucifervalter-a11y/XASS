@@ -76,6 +76,7 @@ public sealed partial class MainWindow
         BackgroundStop.Content = presentation.Action;
         BackgroundStop.IsEnabled = presentation.CanStop;
         BackgroundStop.Visibility = phase == MicrophonePhase.Off && !presentation.CanStop ? Visibility.Collapsed : Visibility.Visible;
+        ActiveMicrophoneStrip.Visibility = BackgroundStop.Visibility;
     }
 
     private void AssistantDraftChanged()

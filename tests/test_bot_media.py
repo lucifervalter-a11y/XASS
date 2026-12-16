@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock
 
 import httpx
 
+from app.services.integration_route import Route
 from app.bot_api import TelegramApiError, TelegramBotClient, TelegramFileResponse
 from app.services.message_logging import _extract_chat, _extract_media_items, forwarded_from_label
 
@@ -17,7 +18,7 @@ class BotMediaTests(unittest.IsolatedAsyncioTestCase):
         def fail(request: httpx.Request) -> httpx.Response:
             raise httpx.ConnectError(f"failed URL {request.url}", request=request)
 
-        client = TelegramBotClient(token)
+        client = TelegramBotClient(token, route=Route("https://127.0.0.1:1"))
         await client.client.aclose()
         client.client = httpx.AsyncClient(transport=httpx.MockTransport(fail))
         try:
@@ -36,7 +37,7 @@ class BotMediaTests(unittest.IsolatedAsyncioTestCase):
         def unavailable(request: httpx.Request) -> httpx.Response:
             return httpx.Response(503, request=request)
 
-        client = TelegramBotClient(token)
+        client = TelegramBotClient(token, route=Route("https://127.0.0.1:1"))
         await client.client.aclose()
         client.client = httpx.AsyncClient(transport=httpx.MockTransport(unavailable))
         try:
@@ -95,7 +96,7 @@ class BotMediaTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(forwarded_from_label(message), "Original author")
 
     async def test_photo_file_id_uses_telegram_photo_method(self) -> None:
-        client = TelegramBotClient("123:test")
+        client = TelegramBotClient("123:test", route=Route("https://127.0.0.1:1"))
         client._request = AsyncMock(return_value={"message_id": 1})
         try:
             await client.send_media_by_file_id(42, "photo-id", "photo", caption="deleted")
@@ -108,7 +109,7 @@ class BotMediaTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_video_note_omits_unsupported_caption(self) -> None:
-        client = TelegramBotClient("123:test")
+        client = TelegramBotClient("123:test", route=Route("https://127.0.0.1:1"))
         client._request = AsyncMock(return_value={"message_id": 1})
         try:
             await client.send_media_by_file_id(42, "round-id", "video_note", caption="ignored")

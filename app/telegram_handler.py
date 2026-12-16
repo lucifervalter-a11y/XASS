@@ -173,14 +173,15 @@ THEMES_DATA: dict[str, dict[str, str]] = {
 }
 
 class TelegramUpdateHandler:
-    def __init__(self, settings: Settings, bot_client: TelegramBotClient | None):
+    def __init__(self, settings: Settings, bot_client: TelegramBotClient | None, *, actions_after: int | None = None):
         self.settings = settings
         self.bot_client = bot_client
+        self.actions_after = actions_after
         self.profile_dialogs: dict[int, dict[str, Any]] = {}
         self.profile_avatar_cursor: dict[int, int] = {}
         self.profile_avatar_upload_context: dict[int, dict[str, Any]] = {}
         self.away_bypass_contact_context: dict[int, dict[str, Any]] = {}
-        self.recent_message_cache: dict[tuple[int, int], dict[str, Any]] = {}
+        self.recent_message_cache: dict[tuple[str | None, int, int], dict[str, Any]] = {}
         self.chat_mute_notice_sent_at: dict[int, datetime] = {}
         self.background_tasks: set[asyncio.Task[Any]] = set()
         self.update_jobs: dict[int, asyncio.Task[Any]] = {}
@@ -201,13 +202,30 @@ class TelegramUpdateHandler:
             path_to_url=self._avatar_path_to_url,
         )
 
+    def _live_action(self, update: dict[str, Any]) -> bool:
+        """A restored worker may archive past messages, not replay commands or old inline buttons."""
+        if self.actions_after is None:
+            return True
+        if "callback_query" in update:
+            item = (update["callback_query"] or {}).get("message")
+        else:
+            item = update.get("business_connection") or self._extract_message(update)
+        stamp = item.get("date") if isinstance(item, dict) else None
+        return type(stamp) is int and stamp > self.actions_after
+
     async def handle_update(self, session: AsyncSession, update: dict[str, Any]) -> None:
+        from app.services.personal_inbox import protected
+        if any(isinstance(update.get(k), dict) and protected(update[k]) for k in MESSAGE_KEYS):
+            return
         await self._cache_recent_message(update)
         config = await get_or_create_app_config(session, self.settings)
 
         business_conn = update.get("business_connection")
         if business_conn:
-            await self._handle_business_connection_update(session, config, business_conn)
+            if self._live_action(update):
+                await self._handle_business_connection_update(session, config, business_conn)
+            else:
+                await self._handle_business_connection_update(session, config, business_conn, silent=True)
             return
         await handle_update_logging(
             session,
@@ -216,6 +234,17 @@ class TelegramUpdateHandler:
             owner_user_id=self.settings.owner_user_id,
             bot_client=self.bot_client,
         )
+        if not self._live_action(update):
+            # Keep durable owner uploads and edit notifications during catch-up.
+            # A queued caption or button never enters command dispatch.
+            incoming = update.get("message")
+            if isinstance(incoming, dict):
+                await self._maybe_handle_music_upload(session, incoming)
+            if update.get("edited_message") or update.get("edited_business_message"):
+                await self._notify_edit_events(session, config, update)
+            if update.get("deleted_business_messages"):
+                await self._notify_deleted_events(session, config, update)
+            return
         await self._notify_edit_events(session, config, update)
         await self._notify_deleted_events(session, config, update)
 
@@ -493,6 +522,12 @@ class TelegramUpdateHandler:
             return True
         return False
 
+    def _source_query(self):
+        return select(HeartbeatSource)
+
+    async def _device_list(self, session: AsyncSession):
+        return await list_sources(session)
+
     async def _resolve_live_now_playing(
         self,
         session: AsyncSession,
@@ -503,7 +538,7 @@ class TelegramUpdateHandler:
         now = datetime.now(timezone.utc)
         sources = list(
             await session.scalars(
-                select(HeartbeatSource)
+                self._source_query()
                 .where(HeartbeatSource.source_type == "PC_AGENT")
                 .order_by(HeartbeatSource.last_seen_at.desc())
                 .limit(10)
@@ -918,7 +953,7 @@ class TelegramUpdateHandler:
             except (TypeError, ValueError):
                 continue
 
-            cache_key = (chat_id_int, message_id_int)
+            cache_key = (message.get("business_connection_id"), chat_id_int, message_id_int)
             text = (message.get("text") or message.get("caption") or "").strip()
             raw_media = self._extract_media_file_ids(message)
             previous_entry_raw = self.recent_message_cache.get(cache_key)
@@ -969,6 +1004,12 @@ class TelegramUpdateHandler:
 
         config = await get_or_create_app_config(session, self.settings)
         command = text.split()[0].split("@")[0].lower()
+
+        if command in {"/logs", "/archive", "/chats", "/chat", "/deleted", "/export", "/media"} and (
+            chat_id != user_id or (message.get("chat") or {}).get("type") != "private"
+            or message.get("business_connection_id")
+        ):
+            return
 
         if has_grant and not is_owner_user and not is_admin_user:
             if command in ("/start", "/help"):
@@ -1054,10 +1095,10 @@ class TelegramUpdateHandler:
             await self._safe_send(chat_id, format_server_text(m, s))
             return
         if command == "/status":
-            await self._safe_send(chat_id, format_status_text(await list_sources(session), config.heartbeat_timeout_minutes))
+            await self._safe_send(chat_id, format_status_text(await self._device_list(session), config.heartbeat_timeout_minutes))
             return
         if command == "/pc":
-            await self._safe_send(chat_id, format_pc_text(await list_sources(session), config.heartbeat_timeout_minutes))
+            await self._safe_send(chat_id, format_pc_text(await self._device_list(session), config.heartbeat_timeout_minutes))
             return
         if command == "/agents":
             await self._show_agents_panel(session, config, chat_id, None)
@@ -1068,7 +1109,7 @@ class TelegramUpdateHandler:
         if command == "/agentzip":
             await self._send_agent_bundle(session, config, chat_id, user_id)
             return
-        if command == "/logs":
+        if command == "/logs" and is_owner_user:
             await self._safe_send(chat_id, await self._build_logs_text(session))
             return
         if command == "/archive":
@@ -2127,7 +2168,7 @@ class TelegramUpdateHandler:
 
         text = "\n".join(lines)
         if from_agents_panel:
-            sources = await list_sources(session)
+            sources = await self._device_list(session)
             await self._safe_edit_or_send(
                 chat_id,
                 message_id,
@@ -2234,7 +2275,7 @@ class TelegramUpdateHandler:
     ) -> None:
         if chat_id is None:
             return
-        sources = await list_sources(session)
+        sources = await self._device_list(session)
         text = self._agents_panel_text(sources, config.heartbeat_timeout_minutes)
         await self._safe_edit_or_send(chat_id, message_id, text, self._agents_panel_keyboard(sources))
 
@@ -2534,7 +2575,7 @@ class TelegramUpdateHandler:
             await self._safe_edit_or_send(chat_id, message_id, panel_text(), self._main_kb(config))
             return
         if data == "panel:status":
-            await self._safe_edit_or_send(chat_id, message_id, format_status_text(await list_sources(session), config.heartbeat_timeout_minutes), self._main_kb(config))
+            await self._safe_edit_or_send(chat_id, message_id, format_status_text(await self._device_list(session), config.heartbeat_timeout_minutes), self._main_kb(config))
             return
         if data == "panel:server":
             m = collect_server_metrics(top_processes_limit=self.settings.top_processes_limit)
@@ -2542,7 +2583,7 @@ class TelegramUpdateHandler:
             await self._safe_edit_or_send(chat_id, message_id, format_server_text(m, s), self._main_kb(config))
             return
         if data == "panel:pc":
-            await self._safe_edit_or_send(chat_id, message_id, format_pc_text(await list_sources(session), config.heartbeat_timeout_minutes), self._main_kb(config))
+            await self._safe_edit_or_send(chat_id, message_id, format_pc_text(await self._device_list(session), config.heartbeat_timeout_minutes), self._main_kb(config))
             return
         if data == "panel:agents":
             await self._show_agents_panel(session, config, chat_id, message_id)
@@ -2560,7 +2601,7 @@ class TelegramUpdateHandler:
             await revoke_user_access(session, target_uid)
             await self._handle_access_command(session, chat_id, user_id or 0)
             return
-        if data == "panel:logs":
+        if data == "panel:logs" and chat_id == user_id and is_owner(user_id, self.settings):
             await self._safe_edit_or_send(chat_id, message_id, await self._build_logs_text(session), self._main_kb(config))
             return
         if data == "panel:update":
@@ -2585,7 +2626,7 @@ class TelegramUpdateHandler:
             if chat_id is None:
                 return
             if not is_owner(user_id, self.settings):
-                await self._safe_edit_or_send(chat_id, message_id, "Нет доступа. Подключение iPhone доступно только владельцу.", self._agents_panel_keyboard(await list_sources(session)))
+                await self._safe_edit_or_send(chat_id, message_id, "Нет доступа. Подключение iPhone доступно только владельцу.", self._agents_panel_keyboard(await self._device_list(session)))
                 return
             if user_id is None:
                 return
@@ -2596,7 +2637,7 @@ class TelegramUpdateHandler:
             if chat_id is None:
                 return
             if not is_owner(user_id, self.settings):
-                await self._safe_edit_or_send(chat_id, message_id, "Нет доступа. Установка Shortcut доступна только владельцу.", self._agents_panel_keyboard(await list_sources(session)))
+                await self._safe_edit_or_send(chat_id, message_id, "Нет доступа. Установка Shortcut доступна только владельцу.", self._agents_panel_keyboard(await self._device_list(session)))
                 return
             if user_id is None:
                 return
@@ -2607,7 +2648,7 @@ class TelegramUpdateHandler:
             if chat_id is None:
                 return
             if not is_owner(user_id, self.settings):
-                await self._safe_edit_or_send(chat_id, message_id, "Нет доступа. Подключение VK доступно только владельцу.", self._agents_panel_keyboard(await list_sources(session)))
+                await self._safe_edit_or_send(chat_id, message_id, "Нет доступа. Подключение VK доступно только владельцу.", self._agents_panel_keyboard(await self._device_list(session)))
                 return
             await self._handle_connect_vk_command(chat_id)
             await self._show_agents_panel(session, config, chat_id, message_id)
@@ -2620,13 +2661,13 @@ class TelegramUpdateHandler:
                     chat_id,
                     message_id,
                     "Нет доступа. Переключение источника доступно только владельцу.",
-                    self._agents_panel_keyboard(await list_sources(session)),
+                    self._agents_panel_keyboard(await self._device_list(session)),
                 )
                 return
             raw_target = data.split(":", maxsplit=3)[3]
             target = self._normalize_now_source(raw_target)
             if not target:
-                await self._safe_edit_or_send(chat_id, message_id, "Некорректный источник.", self._agents_panel_keyboard(await list_sources(session)))
+                await self._safe_edit_or_send(chat_id, message_id, "Некорректный источник.", self._agents_panel_keyboard(await self._device_list(session)))
                 return
             await self._set_now_source(
                 session=session,
@@ -2656,7 +2697,7 @@ class TelegramUpdateHandler:
                 "--source-name my-pc --source-type PC_AGENT --interval-sec 30\n\n"
                 "Проще: нажмите «📦 Скачать ZIP для ПК» и запустите run_agent.bat из архива."
             )
-            await self._safe_edit_or_send(chat_id, message_id, text, self._agents_panel_keyboard(await list_sources(session)))
+            await self._safe_edit_or_send(chat_id, message_id, text, self._agents_panel_keyboard(await self._device_list(session)))
             return
         if data.startswith("agents:delete:"):
             if not is_owner(user_id, self.settings):
@@ -2666,11 +2707,11 @@ class TelegramUpdateHandler:
             try:
                 source_id = int(source_id_text)
             except ValueError:
-                await self._safe_edit_or_send(chat_id, message_id, "Некорректный ID агента.", self._agents_panel_keyboard(await list_sources(session)))
+                await self._safe_edit_or_send(chat_id, message_id, "Некорректный ID агента.", self._agents_panel_keyboard(await self._device_list(session)))
                 return
             deleted = await delete_source_by_id(session, source_id)
             if deleted is None:
-                await self._safe_edit_or_send(chat_id, message_id, "Агент не найден или уже удален.", self._agents_panel_keyboard(await list_sources(session)))
+                await self._safe_edit_or_send(chat_id, message_id, "Агент не найден или уже удален.", self._agents_panel_keyboard(await self._device_list(session)))
                 return
             await log_admin_action(
                 session,
@@ -2678,7 +2719,7 @@ class TelegramUpdateHandler:
                 "delete_agent_source",
                 {"source_id": source_id, "source_name": deleted.source_name, "source_type": deleted.source_type},
             )
-            updated_sources = await list_sources(session)
+            updated_sources = await self._device_list(session)
             text = (
                 f"Агент удален: {deleted.source_name}\n\n"
                 f"{self._agents_panel_text(updated_sources, config.heartbeat_timeout_minutes)}"
@@ -4515,10 +4556,13 @@ class TelegramUpdateHandler:
         raise ValueError("Неизвестное действие редактирования")
 
     async def _send_export(self, session: AsyncSession, chat_id: int, user_id: int) -> None:
+        if not is_owner(user_id, self.settings) or chat_id != user_id:
+            return
         if not self.bot_client:
             await self._safe_send(chat_id, "BOT_TOKEN не настроен.")
             return
-        path = await export_messages_csv(session, self.settings.export_root)
+        path = await export_messages_csv(session, self.settings.export_root,
+                                         connection_ids=await get_user_connection_ids(session, user_id))
         await log_admin_action(session, user_id, "export_messages", {"path": str(path)})
         await self.bot_client.send_document(chat_id, path, caption="Экспорт сообщений")
 
@@ -4527,7 +4571,7 @@ class TelegramUpdateHandler:
 
     async def _latest_pc_activity_line(self, session: AsyncSession) -> str | None:
         source = await session.scalar(
-            select(HeartbeatSource)
+            self._source_query()
             .where(HeartbeatSource.source_type == "PC_AGENT")
             .order_by(HeartbeatSource.last_seen_at.desc())
             .limit(1)
@@ -4676,16 +4720,14 @@ class TelegramUpdateHandler:
                 if conn and conn.is_enabled:
                     if is_owner(conn.user_id, self.settings) or await is_user_permitted(session, conn.user_id, "view_deleted", self.settings):
                         target_chat_id = conn.user_chat_id or conn.user_id
-            if target_chat_id is None:
-                target_chat_id = notify_chat_id
-            if target_chat_id is None:
+            if not conn_id or target_chat_id is None or target_chat_id != conn.user_id:
                 continue
             chat_id = (edited.get("chat") or {}).get("id")
             message_id = edited.get("message_id")
             if chat_id is None or message_id is None:
                 continue
             message_log = await session.scalar(select(MessageLog).where(MessageLog.chat_id == chat_id, MessageLog.telegram_message_id == message_id))
-            if message_log is None:
+            if message_log is None or message_log.business_connection_id != conn_id:
                 continue
             revisions = list(await session.scalars(select(MessageRevision).where(MessageRevision.message_id == message_log.id).order_by(MessageRevision.revision_index.asc())))
             if len(revisions) < 2:
@@ -4842,9 +4884,7 @@ class TelegramUpdateHandler:
             if conn and conn.is_enabled:
                 if is_owner(conn.user_id, self.settings) or await is_user_permitted(session, conn.user_id, "view_deleted", self.settings):
                     target_chat_id = conn.user_chat_id or conn.user_id
-        if target_chat_id is None:
-            target_chat_id = self._notify_chat_id(config)
-        if target_chat_id is None:
+        if not conn_id or target_chat_id is None or target_chat_id != conn.user_id:
             return
         notify_chat_id = target_chat_id
         chat = payload.get("chat") or {}
@@ -4862,7 +4902,7 @@ class TelegramUpdateHandler:
                 mid_int = int(mid)
             except (TypeError, ValueError):
                 continue
-            cache_key = (chat_id_int, mid_int)
+            cache_key = (conn_id, chat_id_int, mid_int)
             cache_entry_raw = self.recent_message_cache.get(cache_key)
             cache_entry = cache_entry_raw if isinstance(cache_entry_raw, dict) else {}
             cache_used_for_delete = bool(cache_entry.get("used_for_delete"))
@@ -4874,6 +4914,8 @@ class TelegramUpdateHandler:
             if cache_used_for_delete:
                 cached_media_items = []
             log_item = await session.scalar(select(MessageLog).where(MessageLog.chat_id == chat_id_int, MessageLog.telegram_message_id == mid_int))
+            if log_item and log_item.business_connection_id != conn_id:
+                continue
             assets: list[MediaAsset] = []
             if log_item is not None:
                 assets = list(
@@ -4881,7 +4923,7 @@ class TelegramUpdateHandler:
                         select(MediaAsset).where(MediaAsset.message_id == log_item.id).order_by(MediaAsset.id.asc())
                     )
                 )
-            txt = "сообщение удалено до чтения"
+            txt = "Есть только отметка об удалении. Содержимого в архиве нет."
             if log_item and log_item.text_content:
                 txt = log_item.text_content
             elif assets:
@@ -4996,7 +5038,10 @@ class TelegramUpdateHandler:
         )
 
     async def _build_logs_text(self, session: AsyncSession) -> str:
-        logs = list(await session.scalars(select(MessageLog).order_by(MessageLog.id.desc()).limit(10)))
+        ids = await get_user_connection_ids(session, self.settings.owner_user_id)
+        logs = list(await session.scalars(select(MessageLog).where(
+            MessageLog.business_connection_id.in_(ids)
+        ).order_by(MessageLog.id.desc()).limit(10)))
         if not logs:
             return "Логи\n----\nАрхив пока пуст."
         lines = ["Логи", "----", "Последние 10 сообщений:", ""]
@@ -5049,21 +5094,20 @@ class TelegramUpdateHandler:
             ),
         )
 
+    async def _history_ids(self, session, user_id, chat_id):
+        if not user_id or user_id != chat_id or not await is_user_permitted(
+            session, user_id, "view_deleted", self.settings
+        ):
+            return []
+        return await get_user_connection_ids(session, user_id)
+
     async def _handle_chats_command(self, session: AsyncSession, chat_id: int, user_id: int | None = None) -> None:
-        from sqlalchemy import or_
-        if is_owner(user_id, self.settings) or (user_id and user_id in self.settings.admin_user_ids) or user_id is None:
-            rows = list(await session.scalars(select(MessageLog).order_by(MessageLog.id.desc()).limit(1000)))
-        else:
-            user_conn_ids = await get_user_connection_ids(session, user_id)
-            conds = []
-            if user_conn_ids:
-                conds.append(MessageLog.business_connection_id.in_(user_conn_ids))
-            if user_id:
-                conds.append(MessageLog.from_user_id == user_id)
-            if not conds:
-                await self._safe_send(chat_id, "Архив переписки пока пуст.")
-                return
-            rows = list(await session.scalars(select(MessageLog).where(or_(*conds)).order_by(MessageLog.id.desc()).limit(1000)))
+        if user_id != chat_id:
+            return
+        ids = await self._history_ids(session, user_id, chat_id)
+        rows = list(await session.scalars(select(MessageLog).where(
+            MessageLog.business_connection_id.in_(ids)
+        ).order_by(MessageLog.id.desc()).limit(1000)))
 
         chats: dict[int, dict[str, Any]] = {}
         for row in rows:
@@ -5096,31 +5140,14 @@ class TelegramUpdateHandler:
             await self._safe_send(chat_id, "chat_id должен быть числом. Список: /chats")
             return
 
-        from sqlalchemy import or_
-        if user_id is not None and not is_owner(user_id, self.settings) and user_id not in self.settings.admin_user_ids:
-            user_conn_ids = await get_user_connection_ids(session, user_id)
-            conds = []
-            if user_conn_ids:
-                conds.append(MessageLog.business_connection_id.in_(user_conn_ids))
-            if user_id:
-                conds.append(MessageLog.from_user_id == user_id)
-            if not conds:
-                await self._safe_send(chat_id, "Диалог не найден или у вас нет к нему доступа.")
-                return
-            has_access = await session.scalar(
-                select(MessageLog.id).where(MessageLog.chat_id == source_chat_id, or_(*conds)).limit(1)
-            )
-            if not has_access:
-                await self._safe_send(chat_id, "Диалог не найден или у вас нет к нему доступа.")
-                return
-
-        rows = list(
-            await session.scalars(
-                select(MessageLog).where(MessageLog.chat_id == source_chat_id).order_by(MessageLog.id.desc()).limit(20)
-            )
-        )
+        if user_id != chat_id:
+            return
+        ids = await self._history_ids(session, user_id, chat_id)
+        rows = list(await session.scalars(select(MessageLog).where(
+            MessageLog.chat_id == source_chat_id, MessageLog.business_connection_id.in_(ids)
+        ).order_by(MessageLog.id.desc()).limit(20)))
         if not rows:
-            await self._safe_send(chat_id, "В этом диалоге нет сохранённых сообщений.")
+            await self._safe_send(chat_id, "Диалог не найден или у вас нет к нему доступа.")
             return
         lines = [f"Последние сообщения · {rows[0].chat_title or source_chat_id}", ""]
         for row in reversed(rows):
@@ -5132,20 +5159,12 @@ class TelegramUpdateHandler:
         await self._safe_send(chat_id, "\n\n".join(lines)[:4000])
 
     async def _handle_deleted_history_command(self, session: AsyncSession, chat_id: int, user_id: int | None = None) -> None:
-        from sqlalchemy import or_
-        if is_owner(user_id, self.settings) or (user_id and user_id in self.settings.admin_user_ids) or user_id is None:
-            stmt = select(MessageLog).where(MessageLog.deleted.is_(True)).order_by(MessageLog.id.desc()).limit(20)
-        else:
-            user_conn_ids = await get_user_connection_ids(session, user_id)
-            conds = []
-            if user_conn_ids:
-                conds.append(MessageLog.business_connection_id.in_(user_conn_ids))
-            if user_id:
-                conds.append(MessageLog.from_user_id == user_id)
-            if not conds:
-                await self._safe_send(chat_id, "Удалённых сообщений в вашем доступном Business‑архиве пока нет.")
-                return
-            stmt = select(MessageLog).where(MessageLog.deleted.is_(True), or_(*conds)).order_by(MessageLog.id.desc()).limit(20)
+        if user_id != chat_id:
+            return
+        ids = await self._history_ids(session, user_id, chat_id)
+        stmt = select(MessageLog).where(MessageLog.deleted.is_(True),
+                                         MessageLog.business_connection_id.in_(ids)).order_by(
+                                             MessageLog.id.desc()).limit(20)
 
         rows = list(await session.scalars(stmt))
         if not rows:
@@ -5159,6 +5178,8 @@ class TelegramUpdateHandler:
         await self._safe_send(chat_id, "\n\n".join(lines)[:4000])
 
     async def _handle_media_command(self, session: AsyncSession, chat_id: int, text: str) -> None:
+        if not is_owner(chat_id, self.settings):
+            return
         parts = text.split()
         if len(parts) != 3:
             await self._safe_send(chat_id, "Использование: /media <chat_id> <message_id>")
@@ -5169,7 +5190,10 @@ class TelegramUpdateHandler:
         except ValueError:
             await self._safe_send(chat_id, "chat_id и message_id должны быть числами.")
             return
-        log = await session.scalar(select(MessageLog).where(MessageLog.chat_id == source_chat_id, MessageLog.telegram_message_id == source_message_id))
+        ids = await get_user_connection_ids(session, chat_id)
+        log = await session.scalar(select(MessageLog).where(
+            MessageLog.chat_id == source_chat_id, MessageLog.telegram_message_id == source_message_id,
+            MessageLog.business_connection_id.in_(ids)))
         if not log:
             await self._safe_send(chat_id, "Сообщение не найдено.")
             return
@@ -5898,6 +5922,8 @@ class TelegramUpdateHandler:
         session: AsyncSession,
         config: AppConfig,
         business_conn: dict[str, Any],
+        *,
+        silent: bool = False,
     ) -> None:
         conn_id = business_conn.get("id")
         user = business_conn.get("user") or {}
@@ -5915,7 +5941,9 @@ class TelegramUpdateHandler:
         permitted = is_owner_user or (await is_user_permitted(session, user_id, "business", self.settings))
 
         if not permitted:
-            logger.warning("Неавторизованное подключение Telegram Business: user_id=%s, username=%s", user_id, username)
+            if silent:
+                return
+            logger.warning("Неавторизованное подключение Telegram Business отклонено")
             if user_chat_id and self.bot_client:
                 await self._safe_send(
                     user_chat_id,
@@ -5945,6 +5973,8 @@ class TelegramUpdateHandler:
             is_enabled=is_enabled,
         )
 
+        if silent:
+            return
         if is_enabled:
             if user_chat_id:
                 await self._safe_send(

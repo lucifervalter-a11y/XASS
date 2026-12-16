@@ -126,6 +126,16 @@ class NativeAuthTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await self.consume(proof))
         self.assertFalse(await self.consume(proof))
 
+    async def test_publish_approved_revision_once_not_for_another_edit_or_model(self):
+        device = (await self.enrollment())[0].json()["device_id"]
+        self.purpose = "projects:publish"
+        self.binding = {"revision": "a"*64}
+        proof, _ = await self.proof(device)
+        self.assertFalse(await self.consume(proof,binding={"revision":"b"*64}))
+        self.assertFalse(await self.consume(proof,purpose="xass-ai:dialogue"))
+        self.assertTrue(await self.consume(proof))
+        self.assertFalse(await self.consume(proof))
+
     async def test_scenario_proof_is_bound_to_reviewed_actions_devices_and_delay(self):
         device = (await self.enrollment())[0].json()["device_id"]
         self.purpose = "scenario:night"

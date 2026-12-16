@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+ <PropertyGroup>
+  <TargetFramework>net8.0</TargetFramework>
+  <OutputType>Exe</OutputType>
+  <ImplicitUsings>enable</ImplicitUsings>
+  <Nullable>enable</Nullable>
+ </PropertyGroup>
+ <ItemGroup><Compile Include="../Xass.Native/Services/XaipsCipher.cs" Link="XaipsCipher.cs"/></ItemGroup>
+ <ItemGroup><Compile Include="../Xass.Native/Services/ExchangeSession.cs" Link="ExchangeSession.cs"/></ItemGroup>
+</Project>

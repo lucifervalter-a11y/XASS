@@ -87,11 +87,23 @@ struct NativeConversation: Identifiable {
     let text: String
     let count: Int
     let pinned: Bool
+    let deletedCount: Int
+    let editedCount: Int
+    let mediaCount: Int
+    let lastDate: String
+    let deletedText: String?
+    let editedText: String?
     init?(_ value: [String: Any]) {
         guard let id = value["chat_id"] as? NSNumber else { return nil }
         self.id = id.int64Value; title = value["title"] as? String ?? String(id.int64Value)
         text = value["last_text"] as? String ?? ""; count = value["count"] as? Int ?? 0
         pinned = value["pinned"] as? Bool ?? false
+        deletedCount = value["deleted"] as? Int ?? 0
+        editedCount = value["edited"] as? Int ?? 0
+        mediaCount = value["media"] as? Int ?? 0
+        lastDate = value["last_date"] as? String ?? ""
+        deletedText = value["last_deleted_text"] as? String
+        editedText = value["last_edited_text"] as? String
     }
 }
 
@@ -102,6 +114,9 @@ struct NativeArchivedMessage: Identifiable {
     let date: String
     let deleted: Bool
     let edited: Bool
+    let sent: Bool
+    let removedAt: String
+    let mediaState: String
     let reply: String?
     let revisions: [[String: Any]]
     let media: [[String: Any]]
@@ -110,6 +125,9 @@ struct NativeArchivedMessage: Identifiable {
         self.id = id; sender = value["from_username"] as? String ?? ""
         text = value["text"] as? String ?? ""; date = value["date"] as? String ?? ""
         deleted = value["deleted"] as? Bool ?? false; edited = value["edited"] as? Bool ?? false
+        sent = value["direction"] as? String == "outgoing"
+        removedAt = value["deleted_at"] as? String ?? ""
+        mediaState = value["media_state"] as? String ?? ""
         reply = (value["reply"] as? [String: Any])?["text"] as? String
         revisions = value["revisions"] as? [[String: Any]] ?? []; media = value["media"] as? [[String: Any]] ?? []
     }

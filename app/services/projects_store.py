@@ -6,6 +6,7 @@ import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 PROJECT_STATUS_VALUES = {
     "working",
@@ -76,13 +77,28 @@ def _normalize_status(value: Any) -> str:
     return text if text in PROJECT_STATUS_VALUES else "dev"
 
 
-def _normalize_url(value: Any) -> str:
+def project_url(value: Any) -> str:
+    """Parse a project link, not a network destination. Never request it from the server."""
     text = _to_text(value)
     if not text:
         return ""
-    if text.startswith("http://") or text.startswith("https://"):
-        return text
-    return ""
+    if re.search(r'[\s\\<>"\x00-\x1f\x7f]', text) or text.startswith(("/", "?", "#")):
+        raise ValueError("Invalid project link")
+    parts = urlsplit(text if "://" in text else "https://" + text)
+    if parts.scheme not in {"http", "https"} or not parts.hostname or parts.username is not None:
+        raise ValueError("Invalid project link")
+    host = parts.hostname.encode("idna").decode("ascii").lower()
+    if not re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?", host) or ".." in host or "." not in host:
+        raise ValueError("Invalid project host")
+    authority = host if parts.port is None else f"{host}:{parts.port}"
+    return urlunsplit((parts.scheme, authority, parts.path, parts.query, parts.fragment))
+
+
+def _normalize_url(value: Any) -> str:
+    try:
+        return project_url(value)
+    except ValueError:
+        return ""
 
 
 def _slugify(value: str) -> str:
@@ -264,7 +280,7 @@ def ensure_site_config_exists(path: Path) -> dict[str, Any]:
 
 
 def create_project_id(title: str, existing_ids: set[str]) -> str:
-    base = _slugify(title) or "project"
+    base = _slugify(title)[:86].strip("-_") or "project"
     candidate = base
     suffix = 2
     while candidate in existing_ids:

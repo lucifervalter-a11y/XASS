@@ -188,8 +188,49 @@ class StatusAgentContractTests(unittest.IsolatedAsyncioTestCase):
             credential = await session.scalar(select(AgentCredential).where(AgentCredential.source_name == "fixture-desktop"))
             self.assertFalse(credential.status_only)
 
+    async def test_dedicated_server_code_cannot_claim_desktop_or_accept_commands(self):
+        async with self.sessions() as session:
+            code=await issue_pair_code(session, actor_user_id=17, server_monitor=True)
+        claim=dict(pair_code=code.code, source_name="linux-demo", source_type="SERVER_AGENT", status_only=True)
+        route="/agent/pair/claim"
+        self.assertEqual((await self.http.head(route)).headers["X-XASS-Server-Monitor"],"1")
+        for invalid in (dict(status_only=False),dict(source_type="PC_AGENT",status_only=False),dict(source_type="CUSTOM")):
+            self.assertEqual((await self.http.post(route,json={**claim,**invalid})).status_code,400)
+        result=await self.http.post(route,json=claim)
+        self.assertEqual(result.status_code,200)
+        self.assertTrue(result.json()["status_only"])
+        self.assertEqual((await self.http.post(route,json=claim)).status_code,400)
+        auth={"X-API-Key":result.json()["agent_api_key"]}
+        heartbeat=dict(source_name="another",source_type="SERVER_AGENT",tags=["linux-server"],
+                       agent_distribution="status-only",metrics={"cpu_percent":56.3,"uptime_seconds":10})
+        async def send(**patches):
+            return await self.http.post("/agent/heartbeat",headers=auth,json={**heartbeat,**patches})
+        self.assertEqual((await send(source_type="CUSTOM",tags=["linux"],metrics={})).status_code,403)
+        self.assertEqual((await send(agent_distribution="source")).status_code,401)
+        self.assertEqual((await send(metrics={"ram_used_percent":101})).status_code,422)
+        self.assertEqual((await send(metrics={"token":"no"})).status_code,422)
+        ok=await send(processes=[{"test":"data"}])
+        self.assertEqual(ok.status_code,200)
+        self.assertEqual(ok.json()["commands"],[])
+        self.assertEqual(ok.json()["archive_events"],[])
+        self.assertEqual(ok.json()["source_name"],"linux-demo")
+        self.assertEqual((await self.http.get("/agent/update-manifest",headers=auth)).status_code,401)
+        async with self.sessions() as session:
+            row=await session.scalar(select(HeartbeatSource))
+            self.assertEqual(row.last_payload["metrics"],heartbeat["metrics"])
+            self.assertFalse(row.last_payload["processes"])
+            regular=await issue_pair_code(session,actor_user_id=17)
+            self.assertEqual((await self.http.post(route,json={**claim,"pair_code":regular.code})).status_code,400)
+            cred=await session.scalar(select(AgentCredential))
+            cred.is_active=False
+            await session.commit()
+        self.assertEqual((await send()).status_code,401)
+
     async def test_android_status(self):
         await self.check_agent("android", {"battery_percent": 67, "battery_temperature_c": 32.1})
 
     async def test_macos_status(self):
         await self.check_agent("macos", {"battery_percent": 84, "thermal_state": "nominal"})
+
+    async def test_linux_status_only(self):
+        await self.check_agent("linux", {"battery_percent": 65})

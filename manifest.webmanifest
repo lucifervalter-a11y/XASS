@@ -2,20 +2,22 @@
   "id": "/miniapp.php?standalone=1",
   "name": "XASS — личный центр управления",
   "short_name": "XASS",
-  "description": "Сервер, музыка, Windows-агенты и сайт владельца XASS.",
+  "description": "Музыка, зашифрованный обмен между вашими устройствами, модели ИИ и личный центр управления XASS.",
   "lang": "ru",
   "start_url": "/miniapp.php?standalone=1",
   "scope": "/",
   "display": "standalone",
   "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
-  "orientation": "portrait-primary",
+  "orientation": "any",
   "background_color": "#000000",
   "theme_color": "#000000",
   "categories": ["utilities", "productivity"],
   "prefer_related_applications": false,
   "shortcuts": [
     {"name": "Устройства", "short_name": "Устройства", "url": "/miniapp.php?standalone=1#tools"},
-    {"name": "Музыка", "short_name": "Музыка", "url": "/miniapp.php?standalone=1#music"}
+    {"name": "Музыка", "short_name": "Музыка", "url": "/miniapp.php?standalone=1#music"},
+    {"name": "Обмен между устройствами", "short_name": "Обмен", "url": "/miniapp.php?standalone=1#link"},
+    {"name": "Модели ИИ", "short_name": "Модели ИИ", "url": "/miniapp.php?standalone=1#models"}
   ],
   "icons": [
     {

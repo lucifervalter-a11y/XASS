@@ -10,10 +10,12 @@
 !app/services/agent_updates.py
 !app/services/audio_inspection.py
 !app/services/server_migration.py
+!app/services/server_transfers.py
 !app/services/server_backup.py
 !app/services/legacy_recovery.py
 !app/services/recovery_envelope.py
 !deploy/
+!deploy/migrate.py
 !deploy/synology/
 !deploy/synology/intake.py
 !deploy/synology/requirements.txt

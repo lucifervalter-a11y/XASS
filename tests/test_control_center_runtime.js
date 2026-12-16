@@ -59,6 +59,22 @@ test('explicit missing Telegram configuration remains a checked service failure'
   assert.doesNotMatch(h.render(), /Проверка не завершена/);
 });
 
+test('Telegram route problems are visible, even with stale healthy state; no raw messages', () => {
+  for (const [status, description] of Object.entries({
+    route_missing: 'Не задан прокси', route_invalid: 'Проверьте настройки прокси',
+    route_auth: 'Проверьте вход на прокси', route_denied: 'Прокси отклонил CONNECT',
+    route_tls: 'Ошибка TLS', route_unavailable: 'Нет связи через прокси',
+    byedpi_offline: 'Не отвечает ByeDPI', byedpi_upstream: 'ByeDPI не видит Telegram',
+  })) {
+    const boot = {system_status: {...onlineSystem(), telegram_bot: {status, available: true, message: 'SECRET'}}};
+    const h = harness(boot), item = h.snapshot(boot).statuses[2];
+    assert.equal(item.tone, 'error');
+    assert.equal(item.text, description);
+    assert.ok(h.render().includes(description));
+    assert.doesNotMatch(h.render(), /SECRET/);
+  }
+});
+
 test('missing checks stay unknown and contradictory summary cannot invent healthy checks', () => {
   const boot = {health_summary: {total_services: 4, checked_services: 4, healthy_services: 4, score: 100}};
   const h = harness(boot), result = h.snapshot(boot);

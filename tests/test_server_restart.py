@@ -315,7 +315,11 @@ class UpdateStatusTests(unittest.TestCase):
 
         self.assertIn("Предыдущий интерфейс XASS для Windows 0.15", readme)
         self.assertIn("Архивный пример браузерного музыкального интерфейса 0.16", readme)
-        self.assertIn("XASS 0.21", ios_readme)
+        project = (root / "ios" / "project.yml").read_text(encoding="utf-8")
+        version = next(line.split(":", 1)[1].strip().strip('"') for line in project.splitlines()
+                       if line.strip().startswith("MARKETING_VERSION:"))
+        self.assertRegex(version, r"^\d+\.\d+\.\d+$")
+        self.assertTrue(ios_readme.split("\n\n")[1].startswith("XASS " + version + " "))
         self.assertIn("# Security boundaries in 0.21", security)
         for requirement in ("fastapi==0.142.2", "starlette==1.7.0", "Pillow==12.3.0"):
             self.assertIn(requirement, security)

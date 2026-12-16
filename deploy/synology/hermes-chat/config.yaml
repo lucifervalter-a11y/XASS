@@ -1,0 +1,14 @@
+# New, private, tool-free profile for XASS. Do not copy an existing profile here.
+# Provider credentials and the internal API key are not part of this file.
+platform_toolsets:
+  api_server: []
+mcp_servers: {}
+fallback_providers: []
+memory:
+  memory_enabled: false
+  user_profile_enabled: false
+  nudge_interval: 0
+gateway:
+  api_server:
+    max_concurrent_runs: 1
+    history_tool_output_max_chars: 128

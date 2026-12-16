@@ -18,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.config import Settings
+from app.services.integration_route import Route
 from app.bot_api import TelegramBotClient
 from app.db import Base
 from app.music_models import MusicPlaylist, MusicTrack
@@ -78,7 +79,7 @@ class TelegramMusicIngestTests(unittest.IsolatedAsyncioTestCase):
                                   stream=ChunkStream(data, self))
 
         self.client = httpx.AsyncClient(transport=httpx.MockTransport(transport))
-        self.bot = TelegramBotClient("FIXTURE_ONLY")
+        self.bot = TelegramBotClient("FIXTURE_ONLY", route=Route("https://127.0.0.1:1"))
         await self.bot.client.aclose()
         self.bot.client = self.client
         self.bot.get_file = AsyncMock(side_effect=metadata)

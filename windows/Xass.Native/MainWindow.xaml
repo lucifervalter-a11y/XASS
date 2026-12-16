@@ -18,7 +18,7 @@
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
     <TextBlock x:Name="PageTitle" Text="Обзор" Style="{ThemeResource TitleTextBlockStyle}" />
     <StackPanel Grid.Row="1" Spacing="8">
-     <Border Padding="4,0">
+     <Border x:Name="ActiveMicrophoneStrip" Padding="4,0" Visibility="Collapsed">
       <Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
        <TextBlock x:Name="MicrophoneStatus" Text="Микрофон выключен" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
        <Button Grid.Column="1" x:Name="BackgroundStop" Content="Выключить микрофон" IsEnabled="False"/>
@@ -31,14 +31,43 @@
     </StackPanel>
     <Grid Grid.Row="2">
      <ScrollViewer x:Name="OverviewPage" HorizontalScrollBarVisibility="Disabled"><StackPanel Spacing="20" MaxWidth="960">
-      <Border CornerRadius="20" Padding="28" Background="{StaticResource XassAccentFillBrush}">
-       <StackPanel Spacing="16">
-        <TextBlock Text="XASS / WINDOWS" Style="{StaticResource XassEyebrow}" Foreground="{StaticResource XassAccentForegroundBrush}"/>
-        <TextBlock Text="Всё под рукой." FontSize="36" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{StaticResource XassAccentForegroundBrush}"/>
-        <TextBlock Text="Ваша музыка. Ваш компьютер. Один спокойный центр управления." FontSize="16" MaxWidth="580" HorizontalAlignment="Left" TextWrapping="Wrap" Foreground="{StaticResource XassAccentForegroundBrush}"/>
-        <Button Content="Открыть музыку  →" Click="OpenMusicClick" Margin="0,8,0,0" Padding="20,12"/>
-       </StackPanel>
-      </Border>
+      <Grid x:Name="StudioOverview" ColumnSpacing="14" RowSpacing="14" SizeChanged="StudioSizeChanged">
+       <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
+       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+       <Border x:Name="StudioPairTile" CornerRadius="22" Padding="24">
+        <Border.Background>
+         <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+          <GradientStop Color="#112949" Offset="0"/><GradientStop Color="#254895" Offset=".68"/><GradientStop Color="#54467E" Offset="1"/>
+         </LinearGradientBrush>
+        </Border.Background>
+        <Grid>
+         <Grid x:Name="StudioOrbits" Width="140" Height="140" HorizontalAlignment="Right">
+          <Ellipse Stroke="#24FFFFFF"/><Ellipse Stroke="#49FFFFFF" Width="108" Height="108"/>
+          <Ellipse Stroke="#55FFFFFF" Fill="#28FFFFFF" Width="76" Height="76"/>
+          <FontIcon Glyph="&#xE772;" FontSize="32" Foreground="White"/>
+         </Grid>
+         <StackPanel Spacing="10" VerticalAlignment="Center" HorizontalAlignment="Left">
+          <TextBlock Text="XAIPS  /  01" Style="{StaticResource XassEyebrow}" Foreground="#DDFFFFFF"/>
+          <TextBlock Text="Обмен" FontSize="32" FontWeight="SemiBold" Foreground="White"/>
+          <TextBlock Text="Сообщения и файлы" FontSize="15" TextWrapping="Wrap" Foreground="#DEFFFFFF"/>
+          <Button Content="Связать устройства" Click="OpenExchange" Margin="0,12,0,0" Padding="16,10" CornerRadius="22"/>
+         </StackPanel>
+        </Grid>
+       </Border>
+       <Border x:Name="StudioMusicTile" Grid.Column="1" CornerRadius="22" Padding="24">
+        <Border.Background>
+         <LinearGradientBrush StartPoint="0,1" EndPoint="1,0">
+          <GradientStop Color="#33152A" Offset="0"/><GradientStop Color="#67223D" Offset=".6"/><GradientStop Color="#B94262" Offset="1"/>
+         </LinearGradientBrush>
+        </Border.Background>
+        <StackPanel Spacing="10" VerticalAlignment="Center">
+         <FontIcon Glyph="&#xE8D6;" HorizontalAlignment="Left" FontSize="24" Foreground="#FFE2E9"/>
+         <TextBlock Text="Музыка" FontSize="27" FontWeight="SemiBold" Foreground="White"/>
+         <TextBlock x:Name="StudioMusicCaption" Text="Моя медиатека" FontSize="15" Foreground="#DEFFFFFF" TextTrimming="CharacterEllipsis"/>
+         <Button Content="Открыть плеер" Click="OpenMusicClick" Margin="0,10,0,0" Padding="16,10" CornerRadius="22"/>
+        </StackPanel>
+       </Border>
+      </Grid>
       <Border Style="{StaticResource XassCard}">
        <StackPanel Spacing="16">
         <TextBlock Text="НА ЭТОМ КОМПЬЮТЕРЕ" Style="{StaticResource XassEyebrow}"/>

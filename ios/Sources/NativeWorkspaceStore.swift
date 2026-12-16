@@ -161,8 +161,27 @@ struct NativeNotification: Identifiable {
         return true
     }
     func saveProject(_ project: NativeSiteProject) async -> Bool {
-        guard let response = await save("/api/mini/site/projects", body: project.payload) else { return false }
+        await saveProjectDraft(project) != nil
+    }
+    func saveProjectDraft(_ project: NativeSiteProject) async -> String? {
+        guard let response = await save("/api/mini/site/projects", body: project.payload) else { return nil }
         site["projects"] = response["projects"]
+        return (response["project"] as? [String: Any])?["id"] as? String ?? project.id
+    }
+    func saveProjectCover(id: String, data: Data) async -> Bool {
+        guard !saving, !id.isEmpty else { return false }
+        saving = true; notice = nil; error = nil
+        defer { saving = false }
+        do {
+            let result = try await api.upload("/api/mini/site/projects/" + OwnerAPI.pathComponent(id) + "/cover",
+                                              data: data, headers: ["Content-Type": "image/jpeg"])
+            guard let projects = result["projects"] as? [[String: Any]] else { throw OwnerAPIError.invalidResponse }
+            site["projects"] = projects
+        } catch {
+            self.error = "Проект сохранён. Не удалось загрузить обложку: " + error.localizedDescription
+            return false
+        }
+        notice = "Проект и обложка сохранены"
         return true
     }
     func deleteProject(_ project: NativeSiteProject) async {

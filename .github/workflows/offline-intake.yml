@@ -6,6 +6,8 @@ on:
     paths:
       - 'app/services/server_backup.py'
       - 'app/services/server_migration.py'
+      - 'app/services/server_transfers.py'
+      - 'deploy/migrate.py'
       - 'app/services/legacy_recovery.py'
       - 'app/services/recovery_envelope.py'
       - 'app/services/audio_inspection.py'

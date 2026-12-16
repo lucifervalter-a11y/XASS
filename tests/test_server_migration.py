@@ -76,6 +76,9 @@ class SnapshotTests(unittest.TestCase):
         self.assertFalse((target / 'data/serverredus.db-wal').exists())
         with self.assertRaises(ValueError):
             restore_snapshot(self.archive, target, password=PASSWORD)
+        from deploy.migrate import activate
+        activate(target, True)
+        self.assertFalse((target / '.migration-pending').exists())
 
     def test_wrong_password_and_tamper_publish_no_plaintext(self):
         create_snapshot(self.root, self.settings, self.archive, password=PASSWORD)
