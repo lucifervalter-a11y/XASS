@@ -25,11 +25,16 @@ CAPTIONS = {"photo": "Фотография", "voice": "Голосовое", "vid
 class Screen:
     body: str
     keys: list
+    web_view: str = ""
 
     @property
     def keyboard(self):
-        return {"inline_keyboard": [[{"text": title, "callback_data": PREFIX + action}
-                                      for title, action in line] for line in self.keys if line]}
+        rows = [[{"text": title, "callback_data": PREFIX + action}
+                 for title, action in line] for line in self.keys if line]
+        if self.web_view in ("inbox", "inbox-settings"):
+            label = "Архив в XASS" if self.web_view == "inbox" else "Уведомления и проверка доставки"
+            rows.append([{"text": label, "web_app": {"url": "https://redvps.site/miniapp.php?view=" + self.web_view}}])
+        return {"inline_keyboard": rows}
 
 
 def short(value, limit=72):
@@ -110,7 +115,7 @@ async def dashboard(session, prefs, settings):
              [("Настройки", "settings"), ("Как это работает", "info")]]
     if who == owner:
         keys.append([("♫  Моя музыка", "music")])
-    return Screen(body, keys)
+    return Screen(body, keys, web_view="inbox")
 
 
 def sound_enabled(prefs, owner):
@@ -178,8 +183,12 @@ async def diagnostics(session, prefs, settings, *, check=None):
         reason = "Telegram не подтвердил привязку"
     sound = "со звуком" if sound_enabled(prefs, owner) else "без звука"
     quiet = cfg and is_quiet_hours(cfg, settings)
+    from app.inbox_models import InboxDelivery
+    option = await session.get(InboxDelivery, account)
+    defer = quiet and not (option and option.silent_in_quiet)
     notice = ("на паузе" if not prefs.enabled else "только по запросу" if not prefs.digests
-              else "сейчас тихие часы" if quiet else sound)
+              else "отложены до конца тихих часов" if defer else
+              "без звука в тихие часы" if quiet else sound)
     lines = ["<b>Проверка архива</b>", "", "Telegram Business: " + reason,
              "Сохранение: " + ((mode or "выключено для личных чатов") if prefs.enabled else "на паузе"),
              "Уведомления: " + notice,
@@ -193,7 +202,7 @@ async def diagnostics(session, prefs, settings, *, check=None):
                   "Содержимое сохранено" if available else "Файл ещё загружается" if prev and
                   prev.file_status == "queued" else "Есть ссылка на файл, копии нет" if prev and
                   prev.file_id else "Пришёл только номер, исходника нет",
-                  "Уведомление об удалении: " + deletion_notice(last[0], prefs, quiet)]
+                  "Уведомление об удалении: " + deletion_notice(last[0], prefs, defer)]
     else:
         lines.append("Последнее удаление: нет")
     lines += ["", f"Файлы на сервере: {files.get('saved', 0) + files.get('legacy', 0)}",
@@ -220,7 +229,9 @@ def settings_view(prefs, owner=None):
             "Сводки скрывают имена и текст. После простоя или массового удаления приходит одна сводка. "
             "Звук также зависит от настроек чата в Telegram. Проверка — /diagnostics.\n\n"
             "В группах бот историю не показывает. Для отзыва согласия и удаления данных — /privacy.")
-    return Screen(body, [[("Приостановить сохранение", "pause") if prefs.enabled else
+    restore = ([("Включить карточки со звуком", "restore")] if prefs.enabled and not
+               (prefs.digests and sound and cards) else [])
+    return Screen(body, [restore, [("Приостановить сохранение", "pause") if prefs.enabled else
                           ("Включить сохранение", "consent")],
                          [(("✓ " if cards else "") + "С текстом", "cards"),
                           (("" if cards else "✓ ") + "Без текста", "digest")],
@@ -229,7 +240,7 @@ def settings_view(prefs, owner=None):
                          [(("✓ " if not prefs.digests else "") + "Только по запросу", "mute")],
                          [("Проверить архив", "diagnostics")],
                          [("Мои аккаунты" if prefs.account_id == owner else "Доступ к моему архиву", "link")],
-                         [("Конфиденциальность", "privacy")], back()])
+                         [("Конфиденциальность", "privacy")], back()], web_view="inbox-settings")
 
 
 def consent_view():

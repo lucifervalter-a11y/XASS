@@ -12,6 +12,7 @@ COUNTERS = frozenset({
     "owner_binding_confirmed", "owner_check_unavailable",
     "skip_connection_invalid_id", "skip_connection_invalid_reply", "skip_connection_ungranted",
     "skip_duplicate", "skip_no_content", "skip_unchanged", "card_link_rejections",
+    "confirmed_notices", "unknown_notices", "refused_notices",
 })
 
 

@@ -34,6 +34,21 @@ class InboxPreferences(Base):
     linked_to: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
 
 
+class InboxDelivery(Base):
+    """One bounded private-DM request and quiet-hours choice per verified user.
+
+    Web cannot send or choose a recipient. Only the single Telegram worker can
+    claim requests. A missing ACK never causes an automatic resend.
+    """
+    __tablename__ = "inbox_delivery"
+    account_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    silent_in_quiet: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    requested_at: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    kind: Mapped[str] = mapped_column(String(12), default="", server_default="")
+    version_id: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    state: Mapped[str] = mapped_column(String(16), default="", server_default="", index=True)
+
+
 class InboxMessage(Base):
     """Never use chat_id + message_id alone: they collide across Business accounts."""
 

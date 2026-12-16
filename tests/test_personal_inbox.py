@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.bot_api import TelegramApiError
 from app.config import Settings
 from app.db import Base
-from app.inbox_models import InboxMessage, InboxReceipt, InboxPreferences, InboxVersion
+from app.inbox_models import InboxMessage, InboxReceipt, InboxPreferences, InboxVersion, InboxDelivery
 from app.models import AccessGrant, AppConfig, BusinessConnection, MessageLog, MediaAsset, MessageRevision
 from app.services.access_grants import revoke_user_access
 from app.services.inbox_legacy import index_legacy
@@ -38,7 +38,7 @@ class InboxTests(unittest.IsolatedAsyncioTestCase):
         self.engine = create_async_engine("sqlite+aiosqlite:///:memory:")
         async with self.engine.begin() as conn:
             for model in (AccessGrant, AppConfig, BusinessConnection, MessageLog, MessageRevision, MediaAsset,
-                          InboxMessage, InboxVersion, InboxPreferences, InboxReceipt):
+                          InboxMessage, InboxVersion, InboxPreferences, InboxReceipt, InboxDelivery):
                 await conn.run_sync(model.__table__.create)
         self.sessions = async_sessionmaker(self.engine, expire_on_commit=False)
         self.settings = Settings(_env_file=None, owner_user_id=101, bot_token="123456:fake_only",

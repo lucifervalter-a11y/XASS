@@ -17,6 +17,7 @@
 <link rel="stylesheet" href="/assets/miniapp-hermes.css?v=0171">
 <link rel="stylesheet" href="/assets/miniapp-themes.css?v=0170">
 <link rel="stylesheet" href="/assets/miniapp-studio.css?v=0221">
+<link rel="stylesheet" href="/assets/miniapp-inbox.css?v=0222">
 <link rel="stylesheet" href="/assets/miniapp-archive.css?v=0221">
 <script>
 (function(){try{var t=localStorage.getItem('xass_theme')||'cyber';document.documentElement.setAttribute('data-theme',t);var a=localStorage.getItem('xass_accent');if(a&&/^#[0-9a-f]{6}$/i.test(a)){document.documentElement.style.setProperty('--user-accent',a);document.documentElement.style.setProperty('--user-accent-soft',a+'d0');document.documentElement.style.setProperty('--user-accent-glow','0 0 24px '+a+'66');}}catch(e){}})();
@@ -58,6 +59,7 @@
    <button data-view="site"><span data-symbol="user"></span>Профиль</button>
    <button data-panel="iphone"><span data-symbol="key"></span>Вход</button>
   </div>
+  <button class="xi-entry" data-inbox="settings" hidden><span data-symbol="bubble"></span><span><b>Уведомления об удалениях</b><small>Карточки, звук и проверка доставки</small></span><i>›</i></button>
   <div class="quick-actions" role="toolbar" aria-label="Быстрые действия">
    <button class="quick-chip hermes-quick-chip" id="quickHermes" type="button" data-view="hermes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a4 4 0 0 1 4 4v1a4 4 0 0 1 4 4v2a4 4 0 0 1-4 4h-1v3a2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2v-3H8a4 4 0 0 1 4-4V6a4 4 0 0 1 4-4Z"/><path d="M9 10h.01M15 10h.01M9 14h6"/></svg>XASS AI</button>
    <button class="quick-chip" id="quickLockAll" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>Лок всех ПК</button>
@@ -427,6 +429,8 @@
  <button class="tab" data-view="tools"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3v18M3 12h18"/><circle cx="12" cy="12" r="8"/></svg>Инструменты</button>
  <button class="tab" data-view="weather"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M7 17h10a4 4 0 0 0 0-8 6 6 0 0 0-11-1A4.5 4.5 0 0 0 7 17Z"/></svg>Погода</button>
 </div></nav>
+<section id="personalInbox" role="dialog" aria-modal="true" aria-label="Личный архив" hidden></section>
+<script src="/assets/miniapp-inbox.js?v=0222"></script>
 <script>
 (()=>{'use strict';
 const $=id=>document.getElementById(id), tg=window.Telegram?.WebApp, initData=tg?.initData||new URLSearchParams(location.hash.slice(1)).get('tgWebAppData')||'', demo=new URLSearchParams(location.search).get('demo')==='1';
@@ -563,8 +567,12 @@ function loadBoot() {
     $('loader').style.display = 'flex';
   }
   setHomeDevicesState('loading');
-  bootPromise = api('bootstrap').then(r => {
+  bootPromise = api('bootstrap').then(async r => {
     accessDenied = r.status === 401 || r.status === 403;
+    if (initData && !demo && accessDenied && window.XassInbox && await window.XassInbox.guest()) {
+      $('gate').style.display = 'none';
+      return;
+    }
     if (r.status !== 200 || !r.data?.ok) throw new Error(r.data?.detail || 'Не удалось загрузить данные');
     renderBoot(r.data);
     renderDeviceList();
@@ -575,6 +583,8 @@ function loadBoot() {
     if (!state.shortcutHandled) {
       state.shortcutHandled = true;
       const shortcut = new URLSearchParams(location.search).get('view') || location.hash.replace(/^#/, '');
+      if (['inbox','inbox-settings'].includes(shortcut) && state.owner && !demo)
+        window.XassInbox?.open(shortcut === 'inbox' ? 'archive' : 'settings');
       if (['tools', 'music', 'hermes', 'link', 'models'].includes(shortcut)) showView(shortcut);
       if (shortcut === 'archive') {
         showView('tools');

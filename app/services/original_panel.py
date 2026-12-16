@@ -52,6 +52,7 @@ class OwnerPanel(TelegramUpdateHandler):
     def _main_kb(self, config=None):
         return {"inline_keyboard": [
             [ENTRY],
+            [{"text": "Уведомления об удалениях", "web_app": {"url": URL + "?view=inbox-settings"}}],
             [{"text": "Музыка", "callback_data": "owner:music"},
              {"text": "Мой архив", "callback_data": "xi:home"}],
             [{"text": "Обмен", "web_app": {"url": URL + "?view=link"}},

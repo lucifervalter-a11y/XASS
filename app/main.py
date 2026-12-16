@@ -28,6 +28,7 @@ from app.db import SessionLocal, get_session, init_db
 from app.poller import PollStatus, telegram_polling_loop
 from app.server_migration_api import build_router as build_server_migration_router
 from app.music_api import build_router as build_music_router
+from app.inbox_api import build_router as build_inbox_router
 from app.native_api import build_router as build_native_router, consume_native_proof
 from app.native_dashboard_api import build_router as build_native_dashboard_router
 from app.music_storage_api import build_router as build_music_storage_router
@@ -1462,6 +1463,7 @@ def _public_origin(request: Request) -> tuple[str, str]:
 
 app.include_router(build_server_migration_router(settings, require_mini_owner, _require_pwa_action_proof, _public_origin))
 app.include_router(build_music_router(settings, require_mini_owner, _public_origin))
+app.include_router(build_inbox_router(settings, require_mini_owner, _require_pwa_action_proof))
 app.include_router(build_native_router(settings, require_mini_owner))
 app.include_router(build_native_dashboard_router(settings, require_mini_owner))
 app.include_router(build_music_storage_router(settings, require_mini_owner, _require_pwa_action_proof))

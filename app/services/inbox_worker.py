@@ -9,12 +9,14 @@ from sqlalchemy import delete, func, select, update
 
 from app.bot_api import TelegramApiError
 from app.inbox_models import InboxMessage as Item
+from app.inbox_models import InboxDelivery as Delivery
 from app.inbox_models import InboxPreferences as Prefs, InboxReceipt as Receipt, InboxVersion as Version
 from app.models import AccessGrant, AppConfig, BusinessConnection
 from app.services.access_grants import grant_user_access, revoke_user_access
 from app.music_models import MusicTrack
 from app.services import inbox_ui as ui
 from app.services import inbox_links
+from app.services import inbox_delivery
 from app.services.app_config import get_or_create_app_config, get_muted_chat_ids
 from app.services.heartbeat import is_quiet_hours
 from app.services.inbox_legacy import index_legacy
@@ -177,6 +179,12 @@ class PersonalWorker:
             self._media_ready.clear()
             wait = 4
             try:
+                if await inbox_delivery.process_one(self):
+                    wait = 0.35
+            except Exception as exc:
+                self.errors += 1
+                LOG.warning("Private notification check failed (%s)", type(exc).__name__)
+            try:
                 async with self.sessions() as session:
                     if await collect_one(session, self.settings, self.client):
                         wait = 0.35
@@ -203,7 +211,10 @@ class PersonalWorker:
                                           [[("Открыть музыку", "music")]]))
 
     async def send(self, user_id, screen, *, edit=None, silent=True):
-        opts = dict(reply_markup=screen.keyboard, parse_mode="HTML", disable_web_page_preview=True)
+        opts = dict(parse_mode="HTML", disable_web_page_preview=True)
+        keyboard = screen.keyboard
+        if edit is not None or keyboard["inline_keyboard"]:
+            opts["reply_markup"] = keyboard
         if edit is not None:
             return await self.client.edit_message_text(user_id, edit, screen.body, **opts)
         return await self.client.send_message(user_id, screen.body, **opts,
@@ -270,6 +281,18 @@ class PersonalWorker:
         if not stamp or stamp <= self.started or stamp > received + 60:
             # Callback has no independent click date. Old panels are intentionally inert.
             self.skipped += 1
+            if (cb and stamp and stamp <= self.started and not self.syncing and
+                    cb.get("data") in {"xi:settings", "xi:diagnostics", "xi:restore"} and
+                    self.backoff_until <= time.monotonic() and
+                    await permitted(session, who, self.settings, view=True)):
+                session.add(seen)
+                await session.commit()
+                try:
+                    await self.client.answer_callback_query(
+                        cb["id"], text="Эта панель устарела. Откройте настройки заново: /settings", show_alert=True)
+                except TelegramApiError as exc:
+                    if exc.retry_after:
+                        self.backoff(exc)
             return
         if not cb and command(msg, self.settings) == "myid":
             # Does not require a grant, send only the requester's own chat ID.
@@ -354,7 +377,7 @@ class PersonalWorker:
             return ui.Screen("<b>Моя музыка</b>\n\n" + ("\n".join(titles) or "Треков пока нет.") +
                              "\n\nОтправьте боту аудиофайл или ZIP. Новые треки появятся в медиатеке.",
                              [[("Обновить", "music")], ui.back()])
-        if mode in {"pause", "enable", "mute", "unmute", "sound", "silent", "cards", "digest"}:
+        if mode in {"pause", "enable", "mute", "unmute", "sound", "silent", "cards", "digest", "restore"}:
             if mode == "pause":
                 prefs.enabled = False
                 inbox_links.unlink(prefs)
@@ -369,12 +392,22 @@ class PersonalWorker:
                 prefs.notice_mode = mode
             if mode in ("cards", "digest") and cb and not prefs.erasure_requested_at:
                 prefs.notice_format = mode
+                if mode == "cards" and prefs.enabled:
+                    prefs.digests = True
+            if mode == "restore" and cb and prefs.enabled and not prefs.erasure_requested_at:
+                prefs.digests = True
+                prefs.notice_format, prefs.notice_mode = "cards", "sound"
+            if mode in {"mute", "pause", "digest"}:
+                await session.execute(update(Delivery).where(
+                    Delivery.account_id == user, Delivery.state == "queued").values(state="cancelled"))
             return ui.settings_view(prefs, self.owner)
         if mode == "settings":
             return ui.settings_view(prefs, self.owner)
         if mode == "diagnostics":
             state = await self.check_binding(session, user)
-            return await ui.diagnostics(session, prefs, self.settings, check=state)
+            screen = await ui.diagnostics(session, prefs, self.settings, check=state)
+            screen.web_view = "inbox-settings"
+            return screen
         if mode == "info":
             return ui.info_view()
         if mode == "consent":
@@ -509,11 +542,14 @@ class PersonalWorker:
         async with self._delivery:
             async with self.sessions() as session:
                 cfg = await session.get(AppConfig, 1)
-                if not cfg or is_quiet_hours(cfg, self.settings):
+                if not cfg:
                     return
                 eligible = select(Prefs.account_id).where(
                     Prefs.enabled.is_(True), Prefs.digests.is_(True), Prefs.erasure_requested_at == 0,
                     Prefs.notice_retry_at <= int(time.time()))
+                if is_quiet_hours(cfg, self.settings):
+                    eligible = eligible.where(Prefs.account_id.in_(
+                        select(Delivery.account_id).where(Delivery.silent_in_quiet.is_(True))))
                 accounts = list(await session.scalars(eligible))
             for who in accounts:
                 if self.backoff_until > time.monotonic() or self._stop.is_set():
@@ -532,9 +568,14 @@ class PersonalWorker:
                 prefs = await session.get(Prefs, who)
                 cfg = await session.get(AppConfig, 1)
                 if (not prefs or not prefs.enabled or not prefs.digests or prefs.erasure_requested_at
-                        or prefs.notice_retry_at > now or not cfg or is_quiet_hours(cfg, self.settings)
+                        or prefs.notice_retry_at > now or not cfg
                         or not await permitted(session, who, self.settings, view=True)):
                     return
+                silent_hours = is_quiet_hours(cfg, self.settings)
+                if silent_hours:
+                    option = await session.get(Delivery, who)
+                    if not option or not option.silent_in_quiet:
+                        return
                 low = max(prefs.read_id, prefs.offered_id)
                 # Re-check the active binding for both the owner and delegates.
                 # Historical disconnected bindings are view-only, never pushed.
@@ -577,6 +618,7 @@ class PersonalWorker:
                 else:
                     screen = ui.prompt(low, high, totals.get("delete", 0), totals.get("edit", 0), catchup=quiet)
                     silent = quiet or not ui.sound_enabled(prefs, self.owner)
+                silent = silent_hours or silent
                 previous = prefs.offered_id, prefs.last_offer_at
                 targets = pending.where(Version.id <= high).with_only_columns(
                     Version.id, maintain_column_froms=True)
@@ -601,11 +643,12 @@ class PersonalWorker:
                         self.metrics["card_link_rejections"] = self.metrics.get("card_link_rejections", 0) + 1
                         clean = await render_card(session, item, version, self.settings, links=False)
                         response = await self.send(who, clean, silent=silent)
-                    if (isinstance(response, dict) and number(response.get("message_id"))
-                            and isinstance(response.get("chat"), dict)
-                            and response["chat"].get("id") == who and response["chat"].get("type") == "private"):
+                    if inbox_delivery.confirmed(response, who):
                         await mark(("quiet_" if silent else "") + ("card" if detail else "digest"))
                         await session.commit()
+                        self.metrics["confirmed_notices"] = self.metrics.get("confirmed_notices", 0) + 1
+                    else:
+                        self.metrics["unknown_notices"] = self.metrics.get("unknown_notices", 0) + 1
                     self.notices += 1
                     metric = "live_cards" if detail else "summaries"
                     self.metrics[metric] = self.metrics.get(metric, 0) + 1
@@ -619,6 +662,7 @@ class PersonalWorker:
                         await session.commit()
                     elif exc.error_code in (400, 401, 403):
                         await mark("refused")
+                        self.metrics["refused_notices"] = self.metrics.get("refused_notices", 0) + 1
                         await session.commit()
                     return
                 if high == last_pending and not (backlog and not catchup):

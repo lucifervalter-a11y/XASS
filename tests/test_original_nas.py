@@ -287,6 +287,131 @@ class OriginalTests(unittest.IsolatedAsyncioTestCase):
         path.write_text(json.dumps(payload("online",last_ok_seconds=10)))
         self.assertTrue(snapshot(path)["available"])
 
+    async def inbox_gateway(self):
+        from app import main
+        for key,value in dict(telegram_mini_bot_id=99999, owner_user_id=101, authorized_user_ids=[],
+                              admin_user_ids=[], bot_token="", media_root=self.cfg.media_root,
+                              telegram_worker_status=str(self.root/"unavailable")).items():
+            self.enterContext(patch.object(main.settings, key, value))
+        async def local():
+            async with self.db() as session:
+                yield session
+        self.enterContext(patch.dict(main.app.dependency_overrides, {get_session:local}))
+        app = application(main.app, {}, {})
+        web = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://redvps.site",
+                                headers={"X-Telegram-Init-Data":self.signed(), "Origin":"https://redvps.site"})
+        self.addAsyncCleanup(web.aclose)
+        return web
+
+    async def send_change(self, start=80, cid="a", chat=777, body="Карточка автора", mid=14):
+        common = {"business_connection_id":cid,"chat":{"type":"private","id":chat,"first_name":"Тест"}}
+        msg = dict(common, date=int(time.time()), message_id=mid)
+        for i, (kind, record) in enumerate((
+            ("business_message",dict(msg, text=body)),
+            ("edited_business_message",dict(msg, text=body+"!", edit_date=int(time.time()))),
+            ("deleted_business_messages",dict(common, message_ids=[mid])))):
+            async with self.db() as session:
+                await self.worker.handle_update(session, {"update_id":start+i,kind:record})
+
+    async def test_inbox_web_diagnostics_cards_and_one_explicit_replay(self):
+        from app.services.inbox_delivery import process_one
+        web = await self.inbox_gateway()
+        path = "/api/mini/inbox/"
+        self.api.send_message.return_value = {"message_id":77,"chat":{"type":"private","id":101}}
+        await self.worker.after_batch(0)
+        self.worker._pace = AsyncMock()
+        async with self.db() as session:
+            (await session.get(AppConfig,1)).quiet_hours_enabled = False
+            await session.commit()
+        for action in ("mute","restore"):
+            r = await web.post(path+"settings",json={"action":action})
+            self.assertEqual(r.status_code,200,r.text)
+        await self.send_change()
+        await self.worker.after_batch(3)
+        self.assertEqual(self.api.send_message.await_count,2)
+        edit, deleted = self.api.send_message.await_args_list
+        self.assertIn("Изменилось:", edit.args[1])
+        self.assertIn("Карточка автора!", deleted.args[1])
+        self.assertNotIn("reply_markup",deleted.kwargs)
+        self.assertFalse(deleted.kwargs["disable_notification"])
+        self.assertEqual(self.worker.metrics["confirmed_notices"],2)
+        r = await web.get("/proxy.php",params={"_p":path+"status"})
+        data = json.loads(r.json()["_b"])
+        self.assertEqual(data["last"]["state"],"card")
+        self.assertNotIn("Карточка автора",r.text)
+        self.assertTrue(data["sound"] and data["cards"] and data["connected"])
+        self.assertEqual(set(data["events"]),{"create","edit","delete"})
+        payload = {"kind":"replay","version":data["last"]["version"]}
+        self.assertEqual((await web.post(path+"request",json={**payload,"account":202})).status_code,422)
+        self.assertEqual((await web.post(path+"request",json=payload)).status_code,200)
+        self.assertEqual((await web.post(path+"request",json=payload)).status_code,429)
+        self.assertTrue(await process_one(self.worker))
+        self.assertFalse(await process_one(self.worker))
+        self.assertEqual(self.api.send_message.await_count,3)
+        self.assertEqual(self.api.send_message.await_args.args[0],101)
+        self.assertIn("По вашему запросу", self.api.send_message.await_args.args[1])
+        self.assertEqual((await web.get(path+"status")).json()["request"]["state"],"sent")
+
+    async def test_inbox_web_guest_scope_and_revoke_queued(self):
+        from app.services.inbox_delivery import process_one
+        from app.services.access_grants import grant_user_access, revoke_user_access
+        web = await self.inbox_gateway()
+        p = "/api/mini/inbox/"
+        await self.worker.after_batch(0)
+        await self.send_change()
+        vid = (await web.get(p+"status")).json()["last"]["version"]
+        web.headers["X-Telegram-Init-Data"]=self.signed(user=202)
+        self.assertEqual((await web.get(p+"status")).status_code,403)
+        async with self.db() as s:
+            await grant_user_access(s, user_id=202, can_business=True, can_view_deleted=True)
+        self.assertEqual((await web.get("/api/mini/bootstrap")).status_code,401)
+        self.assertEqual((await web.get("/api/mini/music/library")).status_code,401)
+        self.assertFalse((await web.get(p+"status")).json()["enabled"])
+        self.assertEqual((await web.get(p+"dialogs")).status_code,403)
+        self.assertEqual((await web.post(p+"settings",json={"action":"enable"})).status_code,200)
+        self.api.get_business_connection.side_effect = lambda cid: {
+            "id":cid,"user":{"id":202},"user_chat_id":202,"is_enabled":True}
+        await self.send_change(start=90, cid="b",body="Только для гостя")
+        await self.send_change(start=93, cid="b",chat=101,body="Зеркало")
+        r = await web.get(p+"dialogs?deleted=1")
+        self.assertEqual(r.json()["items"],[{"id":777,"name":"Тест","count":1}])
+        r = await web.get(p+"messages?chat=777&deleted=1")
+        self.assertIn("Только для гостя",r.text)
+        self.assertNotIn("Карточка автора",r.text)
+        self.assertEqual(len(r.json()["items"][0]["versions"]),2)
+        self.assertEqual((await web.get(p+"messages?chat=101")).json()["items"],[])
+        self.assertEqual((await web.get(p+"media/"+str(vid))).status_code,404)
+        self.assertEqual((await web.post(p+"request",json={"kind":"replay","version":vid})).status_code,404)
+        self.assertEqual((await web.post(p+"request",json={"kind":"test"})).status_code,200)
+        async with self.db() as s:
+            await revoke_user_access(s, 202)
+        await process_one(self.worker)
+        self.api.send_message.assert_not_called()
+        self.assertEqual((await web.get(p+"messages?chat=777")).status_code,403)
+
+    async def test_inbox_web_quiet_opt_in_and_bad_ack(self):
+        from app.services.inbox_delivery import process_one
+        web = await self.inbox_gateway()
+        p = "/api/mini/inbox/"
+        await self.worker.after_batch(0)
+        self.worker._pace = AsyncMock()
+        self.api.send_message.return_value={"message_id":7,"chat":{"type":"private","id":101}}
+        self.assertEqual((await web.post(p+"settings",json={"action":"quiet_silent"})).status_code,200)
+        with patch("app.services.inbox_worker.is_quiet_hours",return_value=True):
+            await self.send_change()
+            await self.worker.after_batch(3)
+        call = self.api.send_message.await_args
+        self.assertIn("Карточка автора",call.args[1])
+        self.assertTrue(call.kwargs["disable_notification"])
+        self.assertEqual((await web.get(p+"status")).json()["last"]["state"],"quiet_card")
+        self.api.send_message.return_value={"message_id":7,"chat":{"type":"private","id":202}}
+        self.assertEqual((await web.post(p+"request",json={"kind":"test"})).status_code,200)
+        await process_one(self.worker)
+        self.assertIn("пример карточки", self.api.send_message.await_args.args[1])
+        self.assertNotIn("Карточка автора", self.api.send_message.await_args.args[1])
+        self.assertEqual((await web.get(p+"status")).json()["request"]["state"],"unknown")
+        self.assertFalse(await process_one(self.worker))
+
     async def test_real_gateway(self):
         from app import main
         src = Path(__file__).resolve().parents[1]

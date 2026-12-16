@@ -66,6 +66,14 @@ async def revoke_user_access(session: AsyncSession, user_id: int) -> bool:
     if profile:
         from app.services.inbox_links import unlink
         unlink(profile)
+        profile.enabled = False
+        profile.digests = False
+    from app.inbox_models import InboxDelivery
+    request = await session.get(InboxDelivery, user_id)
+    if request:
+        request.silent_in_quiet = False
+        if request.state == "queued":
+            request.state = "cancelled"
     connections = list(await session.scalars(select(BusinessConnection).where(BusinessConnection.user_id == user_id)))
     for conn in connections:
         conn.is_enabled = False

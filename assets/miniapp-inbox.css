@@ -1,0 +1,70 @@
+/* Private inbox, independent of the admin UI and themes. */
+body.xi-open { overflow:hidden!important }
+#personalInbox[hidden],#app .xi-entry[hidden],#personalInbox [hidden] {display:none!important}
+#app .xi-entry {display:flex;align-items:center;gap:14px;width:100%;margin:12px 0 22px;padding:14px 18px;
+ border:1px solid #ffffff16;border-radius:20px;text-align:left;background:#ffffff09;color:#f5f6fa;font:inherit;}
+#app .xi-entry [data-symbol] {color:#58adff;font-size:23px}
+#app .xi-entry i {margin-left:auto;color:#9798a1;font:24px/1 system-ui}
+#app .xi-entry small {display:block;color:#a6a8b1;font-size:13px;margin-top:3px}
+#personalInbox {position:fixed;inset:0;z-index:50000;display:grid;place-items:center;
+ background:#07090dbd;backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);
+ color-scheme:dark;font:16px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+ color:#f5f5f7;letter-spacing:-.015em;isolation:isolate}
+#personalInbox * {box-sizing:border-box;overflow-wrap:anywhere;min-width:0}
+#personalInbox .xi-frame {display:flex;flex-direction:column;background:#111115;width:min(100%,560px);
+ height:min(90dvh,930px);min-height:0;border-radius:30px;box-shadow:0 40px 130px #0007;
+ border:1px solid #ffffff14;overflow:hidden;animation:xi-arrive .28s cubic-bezier(.15,.83,.3,1)}
+@keyframes xi-arrive {from{opacity:.55;transform:translateY(14px)}to{opacity:1;transform:none}}
+#personalInbox button,#personalInbox a {font:inherit;letter-spacing:inherit;cursor:pointer;background:none;
+ color:#67b4ff;min-height:44px;border:0;text-align:left;padding:9px 0;-webkit-tap-highlight-color:transparent}
+#personalInbox button:active {opacity:.65}
+#personalInbox button:disabled {color:#8e8e93;cursor:default}
+#personalInbox button:focus-visible {outline:2px solid #65adff;outline-offset:-2px;border-radius:12px}
+#personalInbox .xi-bar {display:flex;align-items:center;justify-content:space-between;min-height:52px;padding:4px 21px}
+#personalInbox .xi-bar button {font-weight:600}
+#personalInbox .xi-inner {overflow:auto;overscroll-behavior:contain;flex:1;padding:0 20px max(26px,env(safe-area-inset-bottom))}
+#personalInbox .xi-nav {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));background:#29292f;border-radius:14px;
+ margin:0 20px 12px;padding:3px;gap:4px}
+#personalInbox .xi-inner .xi-nav {margin:0 0 12px}
+#personalInbox .xi-nav button {min-height:36px;font-size:14px;line-height:1.2;font-weight:600;text-align:center;padding:7px 4px;color:#b8bac5}
+#personalInbox .xi-nav [aria-pressed=true] {border-radius:11px;color:white;background:#4b4c53;box-shadow:0 2px 6px #0003}
+#personalInbox h2 {font-family:inherit;font-weight:700;font-size:clamp(25px,6.8vw,32px);line-height:1.12;letter-spacing:-.035em;margin:9px 0 18px}
+#personalInbox .xi-box,#personalInbox .xi-preview {border-radius:20px;background:#202025;padding:0 15px}
+#personalInbox .xi-preview {background:linear-gradient(115deg,#203453,#232738);padding:16px;margin:0 0 14px}
+#personalInbox .xi-preview small {color:#b4c4ed;font-size:11px;font-weight:600;letter-spacing:.08em}
+#personalInbox .xi-preview b {display:block;margin:10px 0 7px}
+#personalInbox .xi-preview p {margin:0;border-left:3px solid #9a98ff;padding:3px 0 3px 10px;color:#e3e1ff}
+#personalInbox .xi-primary {display:block;width:100%;text-align:center;background:#0879e7;
+ color:white;padding:13px;border-radius:16px;font-weight:600}
+#personalInbox .xi-label {color:#b3b4be;font-size:14px;letter-spacing:0;font-weight:500;margin:21px 12px 8px}
+#personalInbox :is(.xi-field,.xi-switch,.xi-dialog) {display:flex;align-items:center;width:100%;
+ justify-content:space-between;gap:12px;padding:12px 0;min-height:48px;color:inherit}
+#personalInbox :is(.xi-box,.xi-list)>:not(:first-child,.xi-bubble) {border-top:1px solid #ffffff15}
+#personalInbox .xi-value {max-width:57%;color:#bbbcc6;text-align:right;font-size:14px}
+#personalInbox .xi-switch i {flex:none;width:47px;height:29px;border-radius:18px;background:#474750;transition:background .22s}
+#personalInbox .xi-switch i:before {content:'';display:block;margin:3px;background:white;
+ border-radius:50%;height:23px;width:23px;box-shadow:0 2px 6px #0004;transition:transform .23s}
+#personalInbox .xi-switch[aria-checked=true] i {background:#27af61}
+#personalInbox .xi-switch[aria-checked=true] i:before {transform:translateX(18px)}
+#personalInbox .xi-note,#personalInbox .xi-alert {color:#acaeb9;margin:9px 10px 16px;font-size:14px;white-space:pre-line}
+#personalInbox .xi-alert {margin:6px 22px 10px;color:#ffa084}
+#personalInbox .xi-action {display:block;width:100%;padding-block:12px}
+#personalInbox .xi-danger,#personalInbox .xi-deleted {color:#ff827a}
+#personalInbox .xi-search {display:block;width:100%;border-radius:13px;color:white;font:inherit;
+ background:#222329;padding:12px 14px;margin:10px 0;border:none}
+#personalInbox .xi-dialog i {width:39px;height:39px;flex-shrink:0;display:grid;place-items:center;
+ background:linear-gradient(155deg,#638bfe,#6352c3);border-radius:50%;font-weight:600;font-style:normal}
+#personalInbox .xi-dialog b {flex:1}
+#personalInbox .xi-dialog small {color:#a1a1ab}
+#personalInbox .xi-bubble {max-width:88%;margin:12px 0;width:fit-content;padding:11px 15px;background:#24242b;
+ border-radius:20px 20px 20px 6px}
+#personalInbox .xi-bubble.mine {margin-left:auto;background:#173f70;border-radius:20px 20px 6px 20px}
+#personalInbox .xi-bubble p {margin:4px 0;white-space:pre-wrap;user-select:text;-webkit-user-select:text}
+#personalInbox .xi-bubble time {display:block;color:#bbc0cb;text-align:right;font-size:12px}
+#personalInbox .xi-file {display:block;max-width:100%;max-height:46dvh;border-radius:12px}
+@media (max-width:620px), (max-height:600px){
+ #personalInbox .xi-frame {height:100%;width:100%;border:0;border-radius:0;padding-top:max(env(safe-area-inset-top),var(--tg-content-safe-area-inset-top,0px))}
+}
+@media(prefers-reduced-motion:reduce){
+ #personalInbox *,#personalInbox *:before {animation:none!important;transition:none!important}
+}

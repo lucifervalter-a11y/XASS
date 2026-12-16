@@ -125,8 +125,12 @@
         const n=c['skip_connection_'+key];
         if (Number.isSafeInteger(n) && n>0) row(tg,label,String(n));
       }
-      tg.append(element('p','nd-note','Пропуски считаются по всем подключениям с запуска бота. Для своего аккаунта проверьте /diagnostics в личке с ботом. Для дополнительного — /myid и подтверждение через /link.'));
+      tg.append(element('p','nd-note','Здесь показаны все подключения. Личная проверка показывает только ваш архив.'));
     }
+    const notifications=element('button','xi-entry','Уведомления об удалениях  ›');
+    notifications.type='button';
+    notifications.onclick=()=>window.XassInbox?.open('settings');
+    tg.append(notifications);
     const info=element('details','nd-info');
     info.append(element('summary','','За этот запуск'));
     const stats=[['Обработано','processed'],['Сохранено','archived'],['Удаления','deleted'],['Правки','edited'],
