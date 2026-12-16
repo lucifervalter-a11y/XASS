@@ -149,7 +149,7 @@ def deletion_notice(version, prefs, quiet):
     return "ожидает следующей отправки"
 
 
-async def diagnostics(session, prefs, settings):
+async def diagnostics(session, prefs, settings, *, check=None):
     """Deliberately omit senders, identifiers, captions, and paths."""
     from app.models import AppConfig
     from app.services.heartbeat import is_quiet_hours
@@ -170,6 +170,12 @@ async def diagnostics(session, prefs, settings):
     mode = {"SAVE_BASIC": "текст", "SAVE_FULL": "текст и файлы",
             "SAVE_PRIVATE_ONLY": "текст личных чатов"}.get(cfg.save_mode if cfg else "")
     reason = "включено" if connected else "нет активной привязки"
+    if check == "confirmed" and connected:
+        reason = "подтверждено Telegram"
+    elif check == "unavailable":
+        reason = "проверка временно недоступна, попробуйте через минуту"
+    elif check == "unconfirmed":
+        reason = "Telegram не подтвердил привязку"
     sound = "со звуком" if sound_enabled(prefs, owner) else "без звука"
     quiet = cfg and is_quiet_hours(cfg, settings)
     notice = ("на паузе" if not prefs.enabled else "только по запросу" if not prefs.digests
@@ -195,7 +201,7 @@ async def diagnostics(session, prefs, settings):
               "", "После простоя приходит одна тихая сводка. Отключённые диалоги не вызывают уведомлений. "
               "Если нет звука, проверьте настройки этого чата в Telegram.",
               "Защищённые и одноразовые вложения не копируются."]
-    if not connected:
+    if not connected or check == "unconfirmed":
         lines.append("В Telegram проверьте «Для бизнеса → Чат-боты» и список доступных диалогов.")
     return Screen("\n".join(lines), [[("Удалённые", "delete"), ("Правки", "edit")],
                                     [("Обновить", "diagnostics"), ("Настройки", "settings")], back()])

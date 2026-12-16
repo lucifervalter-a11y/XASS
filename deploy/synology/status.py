@@ -89,6 +89,9 @@ METRICS = {"processed", "archived", "skipped", "notices", "failures", "retry_sec
            "files_saved", "files_waiting", "enabled_connections", "imported_changes",
            "created", "edited", "deleted", "protected_skips", "business_skips",
            "skip_invalid", "skip_outside_private", "skip_mode", "skip_connection",
+           "owner_saved", "skip_connection_rejected", "skip_connection_disabled", "skip_connection_identity",
+           "owner_binding_confirmed", "owner_check_unavailable",
+           "skip_connection_invalid_id", "skip_connection_invalid_reply", "skip_connection_ungranted",
            "skip_paused", "skip_before_enable", "skip_restricted", "skip_duplicate",
            "skip_no_content", "skip_unchanged", "menu_ready", "commands_ready", "menu_retries",
            "live_cards", "summaries", "card_link_rejections"}

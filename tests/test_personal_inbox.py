@@ -106,7 +106,9 @@ class InboxTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.worker.metrics, dict(
             created=1, edited=0, deleted=2, protected_skips=1, business_skips=6,
             skip_duplicate=2, skip_unchanged=1, skip_no_content=1, skip_paused=1,
-            skip_connection=1, skip_restricted=2, skip_invalid=1))
+            owner_saved=3, owner_binding_confirmed=1, owner_check_unavailable=0,
+            skip_connection=1, skip_connection_invalid_reply=1,
+            skip_restricted=2, skip_invalid=1))
         self.assertEqual(self.worker.skipped, 7)
         self.assertEqual(self.worker.archived, 3)
         self.assertEqual(await self.count(InboxVersion), 3)
@@ -151,6 +153,67 @@ class InboxTests(unittest.IsolatedAsyncioTestCase):
             other = (await ui.diagnostics(session, prefs, self.settings)).body
             self.assertNotIn("Сводка об удалении", other)
             self.assertNotIn("отмечено просмотренным", other)
+
+    async def test_connection_causes_are_aggregate_and_disabled_cache_is_not_authoritative(self):
+        self.bindings.update(
+            off=binding(101, "off", False), denied=binding(900, "denied"),
+            mismatch={**binding(101, "mismatch"), "user_chat_id": 666})
+        for cid in ("off", "denied", "mismatch", "not valid", "unknown"):
+            await self.ingest(self.msg("never-saved", cid=cid))
+        self.client.get_business_connection.side_effect = TelegramApiError("secret", error_code=403)
+        await self.ingest(self.msg("never-saved", cid="removed"))
+        self.assertEqual(self.worker.metrics["skip_connection"], 6)
+        for cause in ("disabled", "ungranted", "identity", "invalid_id", "invalid_reply", "rejected"):
+            self.assertEqual(self.worker.metrics["skip_connection_"+cause], 1)
+        self.assertEqual(await self.count(InboxVersion), 0)
+        self.assertNotIn("owner_saved", self.worker.metrics)
+        self.bindings["off"] = binding(101, "off")
+        self.client.get_business_connection.side_effect = lambda cid: self.bindings[cid]
+        await self.ingest(self.msg("ordinary", cid="off", mid=80))
+        self.assertEqual(await self.count(InboxVersion), 1)
+        self.assertEqual(self.worker.metrics["owner_saved"], 1)
+        self.client.send_message.assert_not_called()
+
+    async def test_diagnostics_rechecks_only_own_telegram_binding_and_never_grants_access(self):
+        await self.ingest(self.msg("private-marker"))
+        await self.ingest(self.msg("not-for-owner", cid="b"))
+        self.client.get_business_connection.reset_mock()
+        await self.ingest(self.dm("/diagnostics"))
+        await self.ingest(self.dm("/diagnostics"))
+        self.client.get_business_connection.assert_awaited_once_with("a")
+        for call in self.client.send_message.await_args_list:
+            self.assertEqual(call.args[0], 101)
+            self.assertIn("подтверждено Telegram", call.args[1])
+            self.assertNotIn("private-marker", call.args[1])
+            self.assertNotIn("not-for-owner", call.args[1])
+        self.assertEqual(self.worker.metrics["owner_binding_confirmed"], 1)
+
+        self.worker._binding_status.clear()
+        self.client.get_business_connection.side_effect = TelegramApiError("timeout")
+        await self.ingest(self.dm("/diagnostics"))
+        self.assertIn("временно недоступна", self.client.send_message.await_args.args[1])
+        self.assertEqual(self.worker.metrics["owner_check_unavailable"], 1)
+        async with self.sessions() as session:
+            conn = await session.scalar(select(BusinessConnection).filter_by(connection_id="a"))
+            self.assertTrue(conn.is_enabled)
+
+        self.worker._binding_status.clear()
+        self.client.get_business_connection.side_effect = lambda cid: binding(101, "a", False)
+        await self.ingest(self.dm("/diagnostics"))
+        self.assertIn("не подтвердил", self.client.send_message.await_args.args[1])
+        self.assertEqual(self.worker.metrics["owner_binding_confirmed"], 0)
+        self.assertEqual(self.worker.metrics["owner_check_unavailable"], 0)
+
+    async def test_revocation_during_diagnostics_cache_does_not_confirm_stale_owner(self):
+        await self.ingest(self.msg("private-marker"))
+        await self.ingest(self.dm("/diagnostics"))
+        self.assertIn("подтверждено Telegram", self.client.send_message.await_args.args[1])
+        self.bindings["a"] = binding(101, "a", False)
+        await self.ingest({"business_connection": self.bindings["a"]})
+        await self.ingest(self.dm("/diagnostics"))
+        self.assertIn("нет активной привязки", self.client.send_message.await_args.args[1])
+        self.assertNotIn("owner_binding_confirmed", self.worker.metrics)
+        self.assertNotIn("private-marker", self.client.send_message.await_args.args[1])
 
     async def test_confirmation_requires_exact_telegram_response(self):
         await self.worker.after_batch(0)

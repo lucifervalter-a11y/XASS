@@ -96,10 +96,15 @@ class ArchiveResult:
     """Local to one update. No payloads or identifiers; merge only after commit."""
     saved: int = 0
     reasons: Counter[str] = field(default_factory=Counter)
+    owner_saved: int = 0
 
     @classmethod
     def skipped(cls, reason: str) -> ArchiveResult:
         return cls(reasons=Counter({reason: 1}))
+
+    @classmethod
+    def unbound(cls, cause: str) -> ArchiveResult:
+        return cls(reasons=Counter({"connection": 1, "connection_" + cause: 1}))
 
 
 class Bindings:
@@ -121,34 +126,41 @@ class Bindings:
                 unlink(row)
 
     async def resolve(self, session, cid, *, force=False, historical=False):
+        connection, _ = await self._resolve(session, cid, force=force, historical=historical)
+        return connection
+
+    async def _resolve(self, session, cid, *, force=False, historical=False):
+        """Keep the rejection code local to this event. Never include a Telegram identifier."""
         if not allowed_id(cid):
-            return None
+            return None, "invalid_id"
         existing = await get_business_connection(session, cid)
         now = time.monotonic()
-        if existing and not force and now - self.checked.get(cid, -1e9) < 180:
-            return existing if existing.user_chat_id == existing.user_id else None
+        if existing and existing.is_enabled and not force and now - self.checked.get(cid, -1e9) < 180:
+            if existing.user_chat_id != existing.user_id:
+                return None, "identity"
+            return existing, None
         try:
             data = await self.client.get_business_connection(cid)
         except TelegramApiError as exc:
             if (exc.error_code or exc.status_code) in {400, 403, 404}:
                 await self.disable(session, existing)
-                return None
+                return None, "rejected"
             # A temporary API outage must not cause us to acknowledge an unknown account.
             raise
-        if not isinstance(data, dict):
-            return None
+        if not isinstance(data, dict) or not data:
+            return None, "invalid_reply"
         user = data.get("user") or {}
         account = number(user.get("id")) if isinstance(user, dict) else None
         if (not account or user.get("is_bot") or data.get("id") != cid
                 or number(data.get("user_chat_id")) != account or type(data.get("is_enabled")) is not bool
                 or existing and existing.user_id != account):
             await self.disable(session, existing)
-            return None
+            return None, "identity"
         if historical and self.settings.owner_user_id != account:
-            return None
+            return None, "ungranted"
         if not await permitted(session, account, self.settings):
             await self.disable(session, existing)
-            return None
+            return None, "ungranted"
         if not existing:
             existing = BusinessConnection(connection_id=cid, user_id=account, user_chat_id=account,
                                           can_reply=False, is_enabled=data["is_enabled"])
@@ -160,8 +172,9 @@ class Bindings:
         # This worker never sends messages as the business owner.
         existing.can_reply = False
         await session.flush()
-        self.checked[cid] = now
-        return existing
+        if existing.is_enabled:
+            self.checked[cid] = now
+        return existing, None if existing.is_enabled else "disabled"
 
     async def accept(self, session, event, config) -> ArchiveResult:
         kind = next((name for name in BUSINESS if name in event), None)
@@ -174,9 +187,11 @@ class Bindings:
         if config.save_mode not in (SaveMode.SAVE_BASIC, SaveMode.SAVE_PRIVATE_ONLY, SaveMode.SAVE_FULL):
             return ArchiveResult.skipped("mode")
         cid = entry.get("business_connection_id")
-        conn = await self.resolve(session, cid)
-        if not conn or not conn.is_enabled or not await permitted(session, conn.user_id, self.settings):
-            return ArchiveResult.skipped("connection")
+        conn, cause = await self._resolve(session, cid)
+        if not conn or not conn.is_enabled:
+            return ArchiveResult.unbound(cause or "disabled")
+        if not await permitted(session, conn.user_id, self.settings):
+            return ArchiveResult.unbound("ungranted")
         # A shared private dialog may be reported once per Business connection.
         # Never build a second copy of the owner's conversation for the peer.
         if conn.user_id != self.settings.owner_user_id and chat["id"] == self.settings.owner_user_id:
@@ -210,6 +225,8 @@ class Bindings:
                 result.reasons[reason] += 1
             else:
                 result.saved += 1
+                if conn.user_id == self.settings.owner_user_id:
+                    result.owner_saved += 1
         return result
 
 

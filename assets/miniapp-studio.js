@@ -102,9 +102,31 @@
     const tg=card('Telegram');
     row(tg,'Бот',phases[w.state]||'Нет данных',w.available?'nd-ok':'nd-warn');
     row(tg,'Business',p.connected?'Подключён':'Не подключён',p.connected?'nd-ok':'nd-warn');
+    if (p.connected && Number.isSafeInteger(c.owner_binding_confirmed)) {
+      const verified = c.owner_binding_confirmed === 1;
+      row(tg,'Последняя проверка связи',verified ? 'Подтверждена Telegram' :
+        c.owner_check_unavailable ? 'Ответ не получен' : 'Не подтверждена',verified ? 'nd-ok' : 'nd-warn');
+    }
     row(tg,'Сохранение',p.saving?'Включено':'Приостановлено');
     row(tg,'Уведомления',!p.notify?'По запросу':p.quiet?'Тихие часы':(p.cards?'Карточки':'Сводки')+(p.sound?' · звук':' · тихо'));
     if (Number.isSafeInteger(w.last_ok_seconds)) row(tg,'Последний ответ',w.last_ok_seconds+' с назад');
+    if (Number.isSafeInteger(c.archived)) {
+      row(tg,'Сохранено в основном аккаунте',Number.isSafeInteger(c.owner_saved)
+        ? String(c.owner_saved) : c.archived === 0 ? '0' : 'Нет разбивки по аккаунтам');
+    }
+    if (c.skip_connection > 0) {
+      const causes = [
+        ['Без разрешения владельца','ungranted'],['Связь отключена','disabled'],
+        ['Telegram отклонил проверку','rejected'],['Данные владельца не совпали','identity'],
+        ['Нет идентификатора','invalid_id'],['Нет ответа о подключении','invalid_reply']
+      ];
+      row(tg,'Пропущено без привязки',String(c.skip_connection),'nd-warn');
+      for (const [label,key] of causes) {
+        const n=c['skip_connection_'+key];
+        if (Number.isSafeInteger(n) && n>0) row(tg,label,String(n));
+      }
+      tg.append(element('p','nd-note','Пропуски считаются по всем подключениям с запуска бота. Для своего аккаунта проверьте /diagnostics в личке с ботом. Для дополнительного — /myid и подтверждение через /link.'));
+    }
     const info=element('details','nd-info');
     info.append(element('summary','','За этот запуск'));
     const stats=[['Обработано','processed'],['Сохранено','archived'],['Удаления','deleted'],['Правки','edited'],

@@ -8,6 +8,9 @@ COUNTERS = frozenset({
     "menu_ready", "commands_ready", "menu_retries", "notices", "telegram_errors",
     "failures", "live_cards", "summaries", "skip_invalid", "skip_outside_private",
     "skip_mode", "skip_connection", "skip_paused", "skip_before_enable", "skip_restricted",
+    "owner_saved", "skip_connection_rejected", "skip_connection_disabled", "skip_connection_identity",
+    "owner_binding_confirmed", "owner_check_unavailable",
+    "skip_connection_invalid_id", "skip_connection_invalid_reply", "skip_connection_ungranted",
     "skip_duplicate", "skip_no_content", "skip_unchanged", "card_link_rejections",
 })
 

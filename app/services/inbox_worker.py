@@ -102,6 +102,7 @@ class PersonalWorker:
         self._catchup_through = 0
         self._next_card = {}
         self._last_poll = time.monotonic()
+        self._binding_status = {}
 
     async def start(self, *, queued=None):
         async with self.sessions() as session:
@@ -109,6 +110,9 @@ class PersonalWorker:
             await session.execute(delete(Receipt).where(Receipt.received_at < int(time.time()) - 14 * 86400))
             await session.commit()
         await self.seed()
+        async with self.sessions() as session:
+            await self.check_binding(session, self.owner)
+            await session.commit()
         if type(queued) is int and queued == 0:
             # There is no Telegram backlog. Keep persisted unoffered events
             # quiet, but don't swallow the first new notification after boot.
@@ -130,6 +134,36 @@ class PersonalWorker:
             self._seed_retry_at = time.monotonic() + max(90, exc.retry_after or 0)
             self.errors += 1
             LOG.warning("Legacy connection check deferred")
+
+    async def check_binding(self, session, who):
+        """Check only the caller's own binding, never another private account or chat."""
+        now = time.monotonic()
+        # A normal Business account has a single active connection to this bot.
+        # A phone may have replaced or revoked it while the worker was offline.
+        cid = await session.scalar(select(BusinessConnection.connection_id).where(
+            BusinessConnection.user_id == who, BusinessConnection.user_chat_id == who,
+            BusinessConnection.is_enabled.is_(True)).order_by(BusinessConnection.id.desc()).limit(1))
+        if not cid:
+            self._binding_status.pop(who, None)
+            if who == self.owner:
+                self.metrics.pop("owner_binding_confirmed", None)
+                self.metrics.pop("owner_check_unavailable", None)
+            return "missing"
+        previous = self._binding_status.get(who)
+        if previous and previous[2] == cid and now - previous[0] < 30:
+            return previous[1]
+        try:
+            checked = await asyncio.wait_for(self.bindings.resolve(session, cid, force=True), timeout=6)
+            status = "confirmed" if checked and checked.is_enabled and checked.user_id == who else "unconfirmed"
+        except (TelegramApiError, asyncio.TimeoutError):
+            # A network problem is not a revocation and must never suppress
+            # archival or mark a stale database entry as Telegram-confirmed.
+            status = "unavailable"
+        if who == self.owner:
+            self.metrics["owner_binding_confirmed"] = int(status == "confirmed")
+            self.metrics["owner_check_unavailable"] = int(status == "unavailable")
+        self._binding_status[who] = (time.monotonic(), status, cid)
+        return status
 
     async def close(self):
         self._stop.set()
@@ -200,6 +234,12 @@ class PersonalWorker:
                 key = "skip_" + reason
                 self.metrics[key] = self.metrics.get(key, 0) + amount
             self.archived += count
+            if result.owner_saved:
+                self.metrics["owner_saved"] = self.metrics.get("owner_saved", 0) + result.owner_saved
+                self.metrics["owner_binding_confirmed"] = 1
+                self.metrics["owner_check_unavailable"] = 0
+            elif result.reasons.get("connection"):
+                self._binding_status.clear()
             self.skipped += int(count == 0)
             if count:
                 field = dict(zip(BUSINESS, ("created", "edited", "deleted")))[business]
@@ -215,6 +255,9 @@ class PersonalWorker:
             connection = event.get("business_connection") or {}
             if isinstance(connection, dict):
                 await self.bindings.resolve(session, connection.get("id"), force=True)
+                self._binding_status.clear()
+                self.metrics.pop("owner_binding_confirmed", None)
+                self.metrics.pop("owner_check_unavailable", None)
             session.add(seen)
             await session.commit()
             return
@@ -330,7 +373,8 @@ class PersonalWorker:
         if mode == "settings":
             return ui.settings_view(prefs, self.owner)
         if mode == "diagnostics":
-            return await ui.diagnostics(session, prefs, self.settings)
+            state = await self.check_binding(session, user)
+            return await ui.diagnostics(session, prefs, self.settings, check=state)
         if mode == "info":
             return ui.info_view()
         if mode == "consent":

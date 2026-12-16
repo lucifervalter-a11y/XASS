@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from contextlib import closing, redirect_stdout
+from contextlib import closing, contextmanager, redirect_stdout
 import importlib.util
 import io
 import json
@@ -21,6 +21,22 @@ SCRIPT = REPO / "deploy/predeploy_backup.py"
 spec = importlib.util.spec_from_file_location("predeploy_backup", SCRIPT)
 backup = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(backup)
+
+
+@contextmanager
+def temporary_env(**changes):
+    # patch.dict(os.environ) clears unrelated empty GIT_CONFIG_VALUE_* entries
+    # from the Windows process environment, breaking subsequent Git subprocesses.
+    previous = {key: os.environ.get(key) for key in changes}
+    try:
+        os.environ.update(changes)
+        yield
+    finally:
+        for key, value in previous.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
 
 
 class PredeployBackupTests(unittest.TestCase):
@@ -45,12 +61,7 @@ class PredeployBackupTests(unittest.TestCase):
         self.live.execute("CREATE TABLE entries(value TEXT)")
         self.live.execute("INSERT INTO entries VALUES ('committed-in-wal')")
         self.live.commit()
-        self.environment = patch.dict(os.environ, {
-            "PYTHONPATH": str(REPO),
-            "DATABASE_URL": "sqlite+aiosqlite:///./live.db",
-        })
-        self.environment.start()
-        self.addCleanup(self.environment.stop)
+        self.enterContext(temporary_env(PYTHONPATH=str(REPO), DATABASE_URL="sqlite+aiosqlite:///./live.db"))
 
     def git(self, *args):
         return subprocess.run(["git", "-C", str(self.root), *args], check=True, capture_output=True).stdout
@@ -103,7 +114,7 @@ class PredeployBackupTests(unittest.TestCase):
             backup.create_backup(self.root, "dirty")
         self.assertFalse((self.base / ".xass-predeploy/dirty/COMPLETE.json").exists())
         (self.root / "index.php").write_text("<?php echo 'tracked';")
-        with patch.dict(os.environ, {"DATABASE_URL": "sqlite+aiosqlite:///./missing.db"}):
+        with temporary_env(DATABASE_URL="sqlite+aiosqlite:///./missing.db"):
             with self.assertRaises(backup.BackupError):
                 backup.create_backup(self.root, "bad-db")
         self.assertFalse((self.base / ".xass-predeploy/bad-db/COMPLETE.json").exists())
