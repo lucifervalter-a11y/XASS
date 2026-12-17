@@ -227,7 +227,7 @@ public sealed partial class MainWindow
         if (!desktopReady) return;
         try
         {
-            if (page is "overview" or "device") await RefreshDesktopAsync();
+            if (page is "overview" or "device" or "connection") await RefreshDesktopAsync();
             else if (page == "files") await LoadDesktopFilesAsync();
             else if (page == "archive") await LoadDesktopArchiveAsync();
             else if (page == "journal") await LoadDesktopJournalAsync();
@@ -243,7 +243,7 @@ public sealed partial class MainWindow
         try
         {
             await PollRemoteNativeUpdateAsync();
-            if (desktopPage is "overview" or "device") await RefreshDesktopAsync();
+            if (!desktopPairing && !desktopRuntimeChanging && (desktopPage is "overview" or "device" or "connection")) await RefreshDesktopAsync();
             else if (desktopPage == "settings") transcriptStatus.Text = "Расшифровка песен: " + (await DesktopRequestAsync("desktop_transcription")).ToString();
             else if (desktopPage == "archive" && desktopHost.IsRunning)
             {
@@ -255,15 +255,39 @@ public sealed partial class MainWindow
         finally { desktopPolling = false; }
     }
 
+    private bool? bindingKnown;
+    private Button pasteProfile = null!, pickProfile = null!, changePairing = null!;
     private void BuildConnectionPanel()
     {
-        var existing = (StackPanel)ConnectionPage.Content;
         pairServer = new TextBox { Header = "Адрес сервера", MaxLength = 2048, PlaceholderText = "https://ваш-сервер" };
         pairName = new TextBox { Header = "Имя компьютера", MaxLength = 128, Text = Environment.MachineName };
         pairCode = new PasswordBox { Header = "Одноразовый код подключения", MaxLength = 64 };
         pairButton = DButton("Подключить компьютер", PairDesktopAsync);
-        var form = DStack(DLabel("Подключить XASS", 26), pairServer, pairName, pairCode,
-            DActions(pairButton, DButton("Импортировать файл", PickConnectionAsync), DButton("Вставить JSON", PasteConnectionAsync)), pairingStatus);
+        pasteProfile = DButton("Вставить JSON", PasteConnectionAsync);
+        pickProfile = DButton("Импортировать файл", PickConnectionAsync);
+        if (Application.Current.Resources.TryGetValue("AccentButtonStyle", out var accent) && accent is Style style) pasteProfile.Style = style;
+        PairingChoice.Children.Add(DActions(pasteProfile, pickProfile));
+        PairingChoice.Children.Add(DLabel("Файл .xass, .xass-connect или JSON можно перетащить сюда."));
+        PairingFields.Children.Add(DStack(pairServer, pairName, pairCode, pairButton));
+        ManualPairing.Expanding += (_, _) =>
+        {
+            // Complete the layout pass before scrolling the nested panel.
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            {
+                if (closed || !ManualPairing.IsExpanded || ConnectionPage.Visibility != Visibility.Visible) return;
+                PairingFields.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = .5, AnimationDesired = false });
+                if (pairServer.Text.Length == 0) pairServer.Focus(FocusState.Programmatic);
+                else pairCode.Focus(FocusState.Programmatic);
+            });
+        };
+        pairingStatus.TextWrapping = TextWrapping.Wrap;
+        pairingStatus.Visibility = Visibility.Collapsed;
+        PairingMethods.Children.Add(pairingStatus);
+        changePairing = DButton("Изменить привязку", TogglePairingAsync);
+        BindingActions.Children.Add(DActions(DButton("Проверить связь", CheckDesktopHealthAsync),
+            DButton("Открыть XASS ↗", OpenDesktopMiniAppAsync), changePairing));
+        ConnectionPaths.Children.Add(DButton("Сохранить пути среды", SaveDesktopPathsAsync));
+        var form = PairingMethods;
         form.AllowDrop = true;
         form.DragOver += (_, e) => { if (e.DataView.Contains(StandardDataFormats.StorageItems)) e.AcceptedOperation = DataPackageOperation.Copy; };
         form.Drop += async (_, e) =>
@@ -275,12 +299,44 @@ public sealed partial class MainWindow
             }
             catch (Exception ex) { DesktopError(ex); }
         };
-        existing.Children.Insert(0, form);
-        existing.Children.Insert(1, DLabel("Можно перетащить .xass, .xass-connect или JSON сюда. Одноразовый код не сохраняется в настройках интерфейса."));
-        foreach (var label in existing.Children.OfType<TextBlock>())
-            if (label.Text.Contains("Для этой предварительной") || label.Text.Contains("Ключи не копируются")) label.Visibility = Visibility.Collapsed;
-        ConnectButton.Visibility = Visibility.Collapsed;
-        existing.Children.Add(DButton("Сохранить пути среды", SaveDesktopPathsAsync));
+    }
+
+    private Task TogglePairingAsync()
+    {
+        if (desktopPairing) return Task.CompletedTask;
+        bool show = PairingCard.Visibility != Visibility.Visible;
+        if (!show) pairCode.Password = "";
+        PairingCard.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        UpdatePairingAction();
+        if (show) pasteProfile.Focus(FocusState.Programmatic);
+        return Task.CompletedTask;
+    }
+
+    private void UpdatePairingAction()
+    {
+        string action = PairingCard.Visibility == Visibility.Visible ? "Отменить замену" : "Изменить привязку";
+        if (changePairing.Content is TextBlock title) title.Text = action;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(changePairing, action);
+    }
+
+    private void ShowBindingState(bool linked, string host, string name, string status)
+    {
+        string server = Uri.TryCreate(host, UriKind.Absolute, out var address)
+            && address.Scheme is "https" or "http" && address.UserInfo.Length == 0
+            ? address.GetLeftPart(UriPartial.Authority) : "";
+        BindingTitle.Text = linked ? $"{name} · {status}" : "Этот ПК пока не подключён";
+        BindingSubtitle.Text = linked
+            ? (server.Length == 0 ? "Проверьте адрес сервера" : server) + "   ·   Привязка сохранена"
+            : "Подключитесь один раз, чтобы видеть компьютер на других устройствах.";
+        BindingActions.Visibility = linked ? Visibility.Visible : Visibility.Collapsed;
+        if (bindingKnown == linked) return;
+        bindingKnown = linked;
+        PairingCard.Visibility = linked ? Visibility.Collapsed : Visibility.Visible;
+        UpdatePairingAction();
+        PairingHeader.Text = linked ? "Заменить привязку" : "Привязать компьютер";
+        if (desktopPairing) return;
+        if (linked && server.Length > 0 && pairServer.Text.Length == 0) pairServer.Text = server;
+        if (linked && name.Length > 0 && pairName.Text == Environment.MachineName) pairName.Text = name;
     }
     private FileOpenPicker DesktopOpenPicker(params string[] extensions)
     {
@@ -316,8 +372,15 @@ public sealed partial class MainWindow
             cancellation.ThrowIfCancellationRequested();
             return accepted;
         }, operationCancellation));
-    private Task PairDesktopAsync() => RunDesktopPairingAsync(cancellation => desktopPairingFlow.PairManualAsync(
-        pairServer.Text, pairName.Text, pairCode.Password, client.RequestAsync, cancellation));
+    private Task PairDesktopAsync() => RunDesktopPairingAsync(async cancellation =>
+    {
+        if (pairCode.Password.Length == 0 || pairServer.Text.Trim().Length == 0)
+            throw new InvalidOperationException("Введите адрес XASS и одноразовый код из раздела «Агенты».");
+        if (bindingKnown == true && !await DesktopConfirmAsync("Заменить привязку компьютера?",
+            "После подключения к другому серверу потребуется заново связать устройства для обмена.", "Заменить")) return null;
+        return await desktopPairingFlow.PairManualAsync(
+            pairServer.Text, pairName.Text, pairCode.Password, client.RequestAsync, cancellation);
+    });
     private async Task RunDesktopPairingAsync(Func<CancellationToken, Task<JsonElement?>> operation)
     {
         if (desktopPairing || desktopQuitting || closed) return;
@@ -325,8 +388,9 @@ public sealed partial class MainWindow
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         desktopPairingCancellation = cancellation;
         desktopPairingUi = true;
-        pairButton.IsEnabled = saveSettings.IsEnabled = false;
+        pasteProfile.IsEnabled = pickProfile.IsEnabled = pairButton.IsEnabled = saveSettings.IsEnabled = false;
         pairServer.IsEnabled = pairName.IsEnabled = pairCode.IsEnabled = false;
+        pairingStatus.Visibility = Visibility.Visible;
         pairingStatus.Text = "Подготовка подключения…";
         bool paired = false;
         try
@@ -343,6 +407,9 @@ public sealed partial class MainWindow
             ResetCatalogBinding(false);
             pairServer.Text = DValue(result.Value, "server"); pairName.Text = DValue(result.Value, "name", Environment.MachineName);
             pairingStatus.Text = "Компьютер подключён. Персональный ключ сохранён зашифрованно.";
+            ManualPairing.IsExpanded = false;
+            PairingCard.Visibility = Visibility.Collapsed;
+            UpdatePairingAction();
             // A completed claim can win a cancellation race. Keep its success, but
             // never restart a background agent after application shutdown began.
             if (closed || desktopQuitting || cancellation.IsCancellationRequested) return;
@@ -360,7 +427,7 @@ public sealed partial class MainWindow
         {
             desktopPairingCancellation = null;
             desktopPairingUi = false;
-            pairButton.IsEnabled = saveSettings.IsEnabled = true;
+            pasteProfile.IsEnabled = pickProfile.IsEnabled = pairButton.IsEnabled = saveSettings.IsEnabled = true;
             pairServer.IsEnabled = pairName.IsEnabled = pairCode.IsEnabled = true;
         }
     }
@@ -389,11 +456,23 @@ public sealed partial class MainWindow
     }
     private async Task RefreshDesktopAsync()
     {
-        var result = await DesktopRequestAsync("desktop_status"); if (closed) return;
+        JsonElement result;
+        try { result = await DesktopRequestAsync("desktop_status"); }
+        catch
+        {
+            if (!closed)
+            {
+                BindingTitle.Text = "Не удалось проверить подключение";
+                BindingSubtitle.Text = "Нет ответа локальной службы XASS. Проверьте пути в разделе «Дополнительно» или перезапустите приложение.";
+            }
+            throw;
+        }
+        if (closed) return;
         DeviceName.Text = DValue(result, "name", Environment.MachineName); DeviceState.Text = StateLabel(DValue(result, "state"));
         OverviewStatus.Text = DeviceName.Text + " · " + DeviceState.Text;
         bool isLinked = result.TryGetProperty("paired", out var paired) && paired.ValueKind == JsonValueKind.True;
         ConnectionShortcut.Content = isLinked ? "Подключение" : "Подключить ПК";
+        ShowBindingState(isLinked, DValue(result, "server"), DeviceName.Text, DeviceState.Text);
         if (isLinked && Notice.Title == "XASS · нативный Windows-клиент") Notice.IsOpen = false;
         if (result.TryGetProperty("legacy_agent", out var legacy) && legacy.GetBoolean())
         { Notice.IsOpen = true; Notice.Severity = InfoBarSeverity.Warning; Notice.Title = "Прежний агент XASS"; Notice.Message = DValue(result, "compatibility_notice"); }

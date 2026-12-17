@@ -6,8 +6,9 @@
 
   const $ = id => document.getElementById(id);
   if ($('monitorPanel')) {
-    let expire;
+    let expire, generation=0;
     function hideMonitor() {
+      generation++;
       clearTimeout(expire);
       $('monitorCode').textContent = '';
       $('monitorCode').hidden = true;
@@ -15,18 +16,21 @@
     const owner = location.origin;
     $('monitorCommand').textContent = 'python3 -I xass_monitor.py pair --name MyServer --server ' + owner;
     $('monitorPair').onclick = async function () {
+      if (this.disabled || $('pairBtn').disabled) return;
       hideMonitor();
-      this.disabled = true;
+      const ticket = generation;
+      this.disabled = $('pairBtn').disabled = true;
       try {
         if (X.demo) throw Error('Код доступен только в личном XASS.');
         const r = await X.api('agents/pair-code', {method:'POST', body:{server_url:owner,server_monitor:true}});
+        if (generation !== ticket) return;
         if (!r.data?.server_monitor || !r.data.code) throw Error('Для серверных кодов обновите backend до версии 0.22.');
         $('pairPanel').style.display = 'none';
         $('monitorCode').textContent = r.data.code + ' · ' + r.data.ttl_minutes + ' мин';
         $('monitorCode').hidden = false;
         expire=setTimeout(hideMonitor, 60000 * Number(r.data.ttl_minutes));
-      } catch (e) { X.toast(e.message); }
-      finally { this.disabled=false; }
+      } catch (e) { if (generation === ticket) X.toast(e.message); }
+      finally { this.disabled=$('pairBtn').disabled=false; }
     };
     $('pairBtn').addEventListener('click',hideMonitor);
     document.addEventListener('xass:logout',hideMonitor);

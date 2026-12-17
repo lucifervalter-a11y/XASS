@@ -269,15 +269,45 @@
        </StackPanel>
       </ScrollViewer>
      </Grid>
-     <ScrollViewer x:Name="ConnectionPage" Visibility="Collapsed"><StackPanel Spacing="16" MaxWidth="840" HorizontalAlignment="Stretch">
-      <TextBlock Text="Использовать существующий агент" Style="{ThemeResource SubtitleTextBlockStyle}"/>
-      <TextBlock Text="Для этой предварительной сборки нужен Python с зависимостями pc_client и исходники XASS. Агент должен быть уже привязан и запущен. Укажите абсолютные локальные пути; они хранятся только до закрытия этого окна." TextWrapping="Wrap"/>
-      <TextBox x:Name="PythonPath" Header="Python из окружения XASS" PlaceholderText="C:\XASS\pc_client\.venv\Scripts\python.exe"/>
-      <TextBox x:Name="SourcePath" Header="Папка исходников pc_client" PlaceholderText="C:\XASS\pc_client"/>
-      <TextBox x:Name="DataPath" Header="Папка данных работающего агента" PlaceholderText="C:\Users\имя\AppData\Local\XASS"/>
-      <Button x:Name="ConnectButton" Content="Использовать агент" Click="ConnectClick" Style="{StaticResource AccentButtonStyle}" Padding="20,12"/>
-      <TextBlock Text="Установленный агент хранит данные в %LOCALAPPDATA%\XASS. При запуске из исходников выберите папку pc_client. Используйте только доверенные исходники и Python. Ключи не копируются и не вводятся в этом окне." TextWrapping="Wrap" Opacity="0.65"/>
-     </StackPanel></ScrollViewer>
+     <ScrollViewer x:Name="ConnectionPage" Visibility="Collapsed" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Spacing="16" MaxWidth="840" HorizontalAlignment="Stretch" Padding="0,0,0,24">
+       <Border Style="{StaticResource XassCard}">
+        <StackPanel Spacing="15">
+         <Grid ColumnSpacing="16"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <Border Width="52" Height="52" CornerRadius="16" Background="{StaticResource AccentButtonBackground}" VerticalAlignment="Top">
+           <FontIcon Glyph="&#xE7F8;" FontSize="26" Foreground="{StaticResource AccentButtonForeground}"/>
+          </Border>
+          <StackPanel Grid.Column="1" Spacing="4">
+           <TextBlock x:Name="BindingTitle" Text="Проверяем подключение…" FontSize="21" FontWeight="SemiBold" TextWrapping="Wrap"/>
+           <TextBlock x:Name="BindingSubtitle" Text="Устройство и адрес сервера" TextWrapping="Wrap" Foreground="{StaticResource XassMutedTextBrush}"/>
+          </StackPanel>
+         </Grid>
+         <StackPanel Spacing="12" x:Name="BindingActions" Visibility="Collapsed"/>
+        </StackPanel>
+       </Border>
+       <Border x:Name="PairingCard" Style="{StaticResource XassCard}">
+        <StackPanel x:Name="PairingMethods" Spacing="15">
+         <TextBlock x:Name="PairingHeader" Text="Привязать компьютер" TextWrapping="Wrap" FontSize="21" FontWeight="SemiBold"/>
+         <TextBlock Text="В Telegram откройте XASS → Инструменты → Агенты → Добавить ПК. Выберите «Скопировать JSON» или сохраните файл .xass." TextWrapping="Wrap"/>
+         <StackPanel x:Name="PairingChoice" Spacing="8"/>
+         <TextBlock Text="Получили код на телефоне? Введите его вручную. Код одноразовый — никому его не отправляйте." Foreground="{StaticResource XassMutedTextBrush}" TextWrapping="Wrap"/>
+         <Expander x:Name="ManualPairing" Header="Ввести код вручную" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+          <StackPanel x:Name="PairingFields" Spacing="13"/>
+         </Expander>
+        </StackPanel>
+       </Border>
+       <Expander Header="Дополнительно" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+        <StackPanel Spacing="13" x:Name="ConnectionPaths">
+         <TextBlock Text="Пути среды XASS" FontWeight="SemiBold" FontSize="17"/>
+         <TextBlock Text="Установщик уже настроил пути. Меняйте их только для локальной сборки или переноса данных. Используйте доверенные файлы." TextWrapping="Wrap" Foreground="{StaticResource XassMutedTextBrush}"/>
+         <TextBox x:Name="PythonPath" Header="Среда запуска" PlaceholderText="C:\XASS\pc_client\.venv\Scripts\python.exe"/>
+         <TextBox x:Name="SourcePath" Header="Папка исходников pc_client" PlaceholderText="C:\XASS\pc_client"/>
+         <TextBox x:Name="DataPath" Header="Папка данных работающего агента" PlaceholderText="C:\Users\имя\AppData\Local\XASS"/>
+         <Button x:Name="ConnectButton" Content="Использовать агент" Click="ConnectClick" Visibility="Collapsed"/>
+        </StackPanel>
+       </Expander>
+      </StackPanel>
+     </ScrollViewer>
     </Grid>
    </Grid>
   </NavigationView>

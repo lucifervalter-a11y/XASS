@@ -234,6 +234,51 @@ test('Inbox clocks never replace pending buttons; completion, lock expiry and ne
   assert.match(inboxSource,/else refreshClocks\(data\)/);
 });
 
+test('PC pairing offers one JSON profile, a separate code, and forgets expired or superseded data',async()=>{
+  const $=elements(), events={}, copies=[], notices=[], cancelled=[], state={};
+  const key={kty:'EC',crv:'P-256',x:'test-x',y:'test-y'};
+  const profile={format:'xass-connect',version:1,server_url:origin,pair_code:'AB34-CD56',
+    expires_at:new Date(Date.now()+60_000).toISOString(),source_name:'',auto_update:true,e2e_public_jwk:key};
+  const response={ok:true,connection:{...profile,extra:'ignored',e2e_public_jwk:{...key,d:'private-test'}},
+    code:profile.pair_code,qr_svg:'<svg/>'};
+  let timer,clicked;
+  $('monitorPair').addEventListener=(name,fn)=>{clicked=fn;};
+  Object.assign($('pairQr'),{classList:{add(){},remove(){}},dataset:{},removeAttribute(k){delete this[k];}});
+  const target={addEventListener:(name,fn)=>{events[name]=fn;}};
+  const context=vm.createContext({$,demo:false,state,document:target,window:target,location:{origin},
+    XassE2E:{ensureOwnerKeys:async()=>({publicJwk:key})},
+    URL:{createObjectURL:()=> 'blob:test',revokeObjectURL:u=>cancelled.push(u)},Blob,
+    setTimeout(fn){timer=fn;return 5;},clearTimeout(){},
+    copyText:async text=>{copies.push(text);},toast:s=>notices.push(s),api:async()=>({data:response})});
+  vm.runInContext(pageFunction('let pairEpoch=',"\n$('downloadInstallerBtn').onclick"),context);
+  await $('pairBtn').onclick();
+  await $('copyPairBtn').onclick();
+  await $('copyPcCodeBtn').onclick();
+  assert.deepEqual(JSON.parse(copies[0]),profile);
+  assert.equal(copies[1],profile.pair_code);
+  assert.equal($('monitorPair').disabled,false);
+  assert.equal(context.checkedPcProfile({...response,connection:{...profile,server_url:'https://other.invalid'}},key),null);
+  assert.equal(context.checkedPcProfile(response,{...key,x:'elsewhere'}),null);
+  assert.equal(context.checkedPcProfile({...response,connection:{...profile,expires_at:'2000-01-01'}},key),null);
+  state.connection.expires_at='2000-01-01';
+  timer();
+  assert.equal(state.connection,null);
+  assert.equal($('pairQr').src,undefined);
+  assert.deepEqual(cancelled,['blob:test']);
+  await $('copyPairBtn').onclick();
+  assert.equal(copies.length,2);
+  await $('pairBtn').onclick();
+  clicked();
+  assert.equal(state.connection,null);
+  assert.equal($('pairCode').textContent,'');
+  const pending=$('pairBtn').onclick();
+  events['xass:logout']();
+  await pending;
+  assert.equal(state.connection,null);
+  assert.equal($('pairBtn').disabled,false);
+  assert.equal($('monitorPair').disabled,false);
+});
+
 test('Telegram shortcuts open only once and do not hijack later refreshes', async () => {
   for (const [view, expected] of [['archive', ['tools']], ['music', ['music']], ['bad', []]]) {
     const {requests, views, load} = homeDevicesPage('?view='+view);
@@ -418,7 +463,7 @@ test('inline and external application scripts are syntactically valid', () => {
 test('shell cache includes the security-updated control client and current music assets', async () => {
   const h = workerHarness();
   await h.install();
-  assert.deepEqual(await h.caches.keys(), ['xass-shell-v22-inbox-3']);
+  assert.deepEqual(await h.caches.keys(), ['xass-shell-v22-inbox-4']);
   const studio = ['archive.css','archive.js','studio.css','studio.js','inbox.css','inbox.js','pair.js','xaips.js','channel.js','transfer.js','link.js','screen.js','models.js','presentation.js'];
   for (const asset of studio) {
     const version=asset.startsWith('inbox.')?'0225':asset==='presentation.js'?'0224':/^(pair|studio|channel|link|xaips)\./.test(asset)?'0223':asset.startsWith('archive.')?'0221':'0220';
@@ -433,7 +478,7 @@ test('shell cache includes the security-updated control client and current music
     const old = `/assets/miniapp-music.${extension}?v=0160`;
     assert(!pageSource.includes(old));
     assert.equal(await h.caches.match(old), undefined);
-    const controlVersion = extension === 'js' ? '0191' : '0160';
+    const controlVersion = extension === 'js' ? '0226' : '0160';
     const control = `/assets/miniapp-control-center.${extension}?v=${controlVersion}`;
     assert(pageSource.includes('"' + control + '"'));
     assert.equal(await (await h.caches.match(control)).text(), 'cached:' + control);

@@ -18,6 +18,11 @@ import threading
 import time
 import uuid
 
+# WinUI invokes the trusted script with -I, which also removes its own
+# directory. Resolve sibling modules here, never from cwd or PYTHONPATH.
+if __name__ == "__main__" and not getattr(sys, "frozen", False):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 from desktop_bridge import DesktopService, bind_runtime, config_lock, read_json, redact, text
 
 MAX_LINE = 96 * 1024

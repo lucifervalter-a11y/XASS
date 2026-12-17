@@ -320,6 +320,28 @@ class NativeServiceTests(unittest.TestCase):
     def test_runtime_binding_rejects_relative_paths(self):
         with self.assertRaises(ValueError): bind_runtime(Path("pc_client"), self.root)
 
+class IsolatedLaunchContracts(unittest.TestCase):
+    def test_native_source_path_resolves_only_trusted_siblings_in_isolated_mode(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as work:
+            for name in ("bridge.py", "background_agent.py"):
+                args = [sys.executable, "-I", "-B", str(WINDOWS / name)]
+                # --help exercises the host's imports without starting a supervisor.
+                if name == "background_agent.py":
+                    args += ["--help"]
+                else:
+                    args += ["--source", str(SOURCE), "--data", work]
+                with self.subTest(script=name):
+                    run = subprocess.run(args,cwd=work,input=b'{"version":1,"action":"desktop_status"}',
+                                         capture_output=True,timeout=20)
+                    self.assertEqual(run.returncode,0)
+                    if name == "bridge.py":
+                        status = json.loads(run.stdout)
+                        self.assertTrue(status["ok"])
+                        self.assertFalse(status["result"]["paired"])
+                    else:
+                        self.assertIn(b"--source", run.stdout)
+
 class NativeUiContracts(unittest.TestCase):
     def test_pairing_ui_reads_current_manual_controls_without_pending_profile_fields(self):
         code = (WINDOWS / "Xass.Native/MainWindow.Desktop.cs").read_text()

@@ -61,8 +61,8 @@ public sealed partial class MainWindow
             DActions(DButton("Подключиться без кода",ReconnectExchangeAsync), DButton("Забыть устройство", ForgetExchangeAsync))));
         exchangeRemember = DButton("Запомнить устройство",RememberExchangeAsync);
         exchangeStart = StudioCard(DStack(
-            DLabel("Первое устройство", 21),
-            DLabel("Откройте «Обмен» в том же аккаунте на другом устройстве. Код действует две минуты."),
+            DLabel("Новая пара", 21),
+            DLabel("На одном устройстве создайте код, на другом введите его в «Обмене» того же аккаунта. Код действует две минуты. Код из раздела «Агенты» здесь не подходит."),
             DButton("Создать код", () => BeginExchangeAsync(null)), exchangeCode,
             DButton("Подключиться", () => BeginExchangeAsync(exchangeCode.Text))));
         exchangeCompare = DActions(

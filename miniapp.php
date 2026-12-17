@@ -327,7 +327,7 @@
   <div class="section"><div class="section-head"><h2 class="section-title">Бот</h2><span class="section-note">OWNER</span></div><button type="button" class="xi-entry" data-inbox="settings" hidden><span><b>Удаления и правки</b><small>Проверить доставку и настроить звук</small></span><i>›</i></button><div class="line-list"><div class="row"><div class="row-main"><div class="row-title">Сохранение сообщений</div><div class="row-sub" id="saveModeDesc">—</div></div><button class="btn" id="saveModeBtn">Сменить</button></div><div class="row"><div class="row-main"><div class="row-title">Тихие часы</div><div class="row-sub" id="quietDesc">—</div></div><button class="toggle" id="quietToggle" aria-label="Тихие часы"></button></div><div class="row"><div class="row-main"><div class="row-title">Режим «Не в сети»</div><div class="row-sub" id="awayDesc">—</div></div><button class="toggle" id="awayToggle" aria-label="Режим не в сети"></button></div></div><div class="field"><label class="label"><span>Текст автоответа</span><span id="awayCount">0</span></label><textarea class="input" id="awayMessage" maxlength="4000" placeholder="Напишите полный автоответ…"></textarea><button class="btn blue" id="awaySaveBtn" style="width:100%;margin-top:9px">Сохранить автоответ</button></div></div>
   <div class="section"><div class="section-head"><h2 class="section-title">Сценарии</h2><span class="section-note">AUTOMATION</span></div><div class="line-list" id="scenarioList"></div><details class="setup-details" style="margin-top:12px"><summary>Новый пользовательский сценарий</summary><div class="detail-body"><input class="input" id="scenarioName" maxlength="120" placeholder="Название сценария"><div class="form-grid" style="margin-top:10px"><input class="input" id="scenarioIcon" maxlength="32" value="bolt" placeholder="Иконка: bolt"><input class="color-input" id="scenarioColor" type="color" value="#376dff"><label class="field"><span class="label">Задержка между шагами, сек.</span><input class="input" id="scenarioDelay" type="number" min="0" max="3600" value="0"></label><label class="field"><span class="label">Ежедневное расписание</span><input class="input" id="scenarioSchedule" type="time"></label></div><div class="field"><div class="label"><span>Устройства</span><span>пусто = все</span></div><div class="channel-list" id="scenarioDevices"></div></div><div class="line-list" style="margin-top:10px"><label class="row"><input type="checkbox" id="scenarioAway"><span class="row-main"><span class="row-title">Включить «Не в сети»</span></span></label><label class="row"><input type="checkbox" id="scenarioReturn"><span class="row-main"><span class="row-title">Выключить «Не в сети»</span></span></label><label class="row"><input type="checkbox" id="scenarioQuiet"><span class="row-main"><span class="row-title">Включить тихие часы</span></span></label><label class="row"><input type="checkbox" id="scenarioQuietOff"><span class="row-main"><span class="row-title">Выключить тихие часы</span></span></label><label class="row"><input type="checkbox" id="scenarioCheck"><span class="row-main"><span class="row-title">Проверить все ПК</span></span></label><label class="row"><input type="checkbox" id="scenarioLock"><span class="row-main"><span class="row-title">Заблокировать все ПК</span></span></label><label class="row"><input type="checkbox" id="scenarioUpdate"><span class="row-main"><span class="row-title">Обновить все ПК</span></span></label></div><label class="row"><input type="checkbox" id="scenarioEnabled" checked><span class="row-main"><span class="row-title">Сценарий включён</span></span></label><button class="btn blue" id="scenarioSaveBtn" style="width:100%;margin-top:10px">Сохранить сценарий</button></div></details></div>
   <div class="section"><div class="section-head"><h2 class="section-title">iPhone и веб‑приложение</h2><span class="section-note">ONE TAP</span></div><div class="setup-card"><div class="setup-title">Вход одной ссылкой</div><p class="setup-note">Укажите публичный HTTPS‑адрес XASS. Ссылка действует 10 минут и только один раз: откройте её в Safari, затем добавьте XASS на экран «Домой».</p><div class="field"><label class="label" for="pwaPublicUrl"><span>Публичный адрес сервера</span><span>HTTPS</span></label><input class="input mono" id="pwaPublicUrl" inputmode="url" autocomplete="url" placeholder="https://xass.example"></div><button class="btn primary" id="createIosLinkBtn" style="width:100%;margin-top:10px">Создать ссылку для iPhone</button><div class="pair-link-panel" id="iosPairPanel"><label class="label" for="iosPairLink"><span>Одноразовая ссылка</span><span>Не пересылайте</span></label><input class="pwa-url mono" id="iosPairLink" readonly aria-label="Одноразовая ссылка XASS"><div class="pair-expiry" id="iosPairExpiry"></div><div class="toolbar" style="margin-top:12px"><button class="btn" id="copyIosPairLinkBtn">Копировать</button><button class="btn blue" id="shareIosPairLinkBtn">Открыть / отправить</button></div></div><div class="setup-divider"></div><div class="security-card"><div class="security-icon">◉</div><div class="setup-title">Face ID / Passkey</div><p class="setup-note">После первого входа через Telegram добавьте биометрический ключ. На iPhone используется Face ID или Touch ID, на Windows — Windows Hello.</p><button class="btn primary" id="registerPasskeyBtn" style="width:100%;margin-top:12px">Добавить Face ID / Passkey</button><div class="security-list" id="passkeyList"></div></div><div class="setup-divider"></div><details class="setup-details"><summary>Настройка кнопки Telegram и BotFather</summary><div class="detail-body"><p class="setup-note" id="domainNotice">Это дополнительная настройка кнопки внутри Telegram. На вход iPhone по одноразовой ссылке она не влияет.</p><input class="pwa-url" id="botFatherDomain" readonly aria-label="Домен для BotFather"><div class="readiness" id="domainReadiness"><div class="ready-row" data-ready="bot_username"><span class="ready-icon">·</span><span>Бот определён</span></div><div class="ready-row" data-ready="owner_user_id"><span class="ready-icon">·</span><span>OWNER_USER_ID настроен</span></div><div class="ready-row" data-ready="https"><span class="ready-icon">·</span><span>HTTPS доступен</span></div></div><div class="toolbar"><button class="btn" id="copyDomainBtn">Копировать домен</button><button class="btn blue" id="openBotFatherBtn">Открыть BotFather</button></div><ol class="steps"><li>В @BotFather отправьте <b>/setdomain</b> и выберите бота XASS.</li><li>Отправьте только домен из поля выше — без https:// и пути.</li><li>Кнопка Mini App обновляется автоматически после создания ссылки.</li></ol></div></details></div></div>
-  <div class="section"><div class="section-head"><h2 class="section-title">Windows</h2><span class="section-note">AGENT</span></div><div class="install-row"><img src="/assets/xass-app-icon-192.png" alt=""><div><div class="row-title">XASS для Windows</div><div class="row-sub" id="installerMeta">Проверяю установщик…</div></div></div><div class="toolbar" style="margin-top:14px"><button class="btn primary" id="downloadInstallerBtn">Скачать установщик</button><button class="btn" id="pairBtn">Добавить ПК</button></div><div class="feature" id="pairPanel" style="display:none;margin-top:14px"><div class="eyebrow">Одноразовое подключение</div><div class="pair-visual"><img class="pair-qr" id="pairQr" alt="QR-код подключения XASS"><div><div class="pair-code" id="pairCode">—</div><input class="input mono" id="pairServerUrl" placeholder="https://server.example"><div class="row-sub" id="pairExpiry"></div></div></div><div class="toolbar" style="margin-top:12px"><button class="btn" id="downloadPairBtn">Файл .xass</button><button class="btn" id="copyPairBtn">Копировать</button></div></div><details class="studio-panel studio-server" id="monitorPanel">
+  <div class="section"><div class="section-head"><h2 class="section-title">Windows</h2><span class="section-note">AGENT</span></div><div class="install-row"><img src="/assets/xass-app-icon-192.png" alt=""><div><div class="row-title">XASS для Windows</div><div class="row-sub" id="installerMeta">Проверяю установщик…</div></div></div><div class="toolbar" style="margin-top:14px"><button class="btn primary" id="downloadInstallerBtn">Скачать установщик</button><button class="btn" id="pairBtn">Добавить ПК</button></div><div class="feature" id="pairPanel" style="display:none;margin-top:14px"><div class="eyebrow">Одноразовое подключение</div><div class="pair-visual"><img class="pair-qr" id="pairQr" alt="QR-код подключения XASS"><div><div class="pair-code" id="pairCode">—</div><input class="input mono" id="pairServerUrl" aria-label="Адрес сервера XASS" readonly placeholder="https://server.example"><div class="row-sub" id="pairExpiry"></div></div></div><div class="toolbar" style="margin-top:12px"><button class="btn" id="downloadPairBtn">Файл .xass</button><button class="btn" id="copyPcCodeBtn">Только код</button><button class="btn primary" id="copyPairBtn">Скопировать JSON</button></div></div><details class="studio-panel studio-server" id="monitorPanel">
     <summary>Добавить сервер Linux</summary>
     <p>Только мониторинг. XASS получает доступность, загрузку CPU, памяти, диска и время работы. Команд и доступа к файлам нет.</p>
     <ol>
@@ -468,7 +468,7 @@ function readyTelegram() {
 if (tg) readyTelegram();
 else document.querySelector('script[src^="https://telegram.org/js/telegram-web-app.js"]')?.addEventListener('load',readyTelegram,{once:true});
 const esc=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
-function copyText(value){const text=String(value||'');if(navigator.clipboard?.writeText)return navigator.clipboard.writeText(text);const area=document.createElement('textarea');area.value=text;area.style.position='fixed';area.style.opacity='0';document.body.appendChild(area);area.select();document.execCommand('copy');area.remove();return Promise.resolve()}
+function copyText(value){const text=String(value||'');if(navigator.clipboard?.writeText)return navigator.clipboard.writeText(text);const area=document.createElement('textarea');area.value=text;area.style.position='fixed';area.style.opacity='0';document.body.appendChild(area);area.select();try{return Promise.resolve(document.execCommand('copy'))}finally{area.remove()}}
 function toast(text){$('toast').textContent=text;$('toast').classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>$('toast').classList.remove('show'),2600)}
 function haptic(kind='light'){try{tg?.HapticFeedback?.impactOccurred(kind)}catch(e){}}
 function ask(text,yes){
@@ -689,7 +689,99 @@ $('quickOpenMusic')?.addEventListener('click', ()=>{
 document.querySelectorAll('#sourceSeg button').forEach(button=>button.onclick=()=>pushSetting('now_source',button.dataset.source,()=>{renderMusic({...state.boot.status,now_source:button.dataset.source,now_source_label:button.textContent});toast('Источник изменён')}));
 async function findMusic(){const q=$('musicInput').value.trim();if(!q)return toast('Введите исполнителя и трек');$('musicBtn').disabled=true;$('musicBtn').textContent='Ищу…';try{const r=await api('music?q='+encodeURIComponent(q));if(!r.data?.ok)throw new Error(r.data?.detail||'Не найдено');const d=r.data;$('musicResult').style.display='block';$('musicTitle').textContent=[d.artist,d.title].filter(Boolean).join(' — ')||d.query;$('musicMeta').textContent=d.album||'Альбом не указан';$('musicArt').src=d.artwork_url||'/assets/xass-app-icon-192.png';$('musicLinks').innerHTML=Object.entries(d.links||{}).map(([label,url])=>'<a href="'+esc(url)+'" target="_blank" rel="noopener">'+esc(label)+' ↗</a>').join('');haptic('medium')}catch(e){toast(e.message)}finally{$('musicBtn').disabled=false;$('musicBtn').textContent='Найти'}}$('musicBtn').onclick=findMusic;$('musicInput').addEventListener('keydown',e=>{if(e.key==='Enter')findMusic()});
 $('discordSave').onclick=()=>pushSetting('discord_tag',$('discordTag').value,()=>toast('Discord сохранён'));$('vkSave').onclick=()=>pushSetting('vk_app_id',$('vkAppId').value,()=>toast('VK App ID сохранён'));$('vkConnect').onclick=()=>api('vk-url?chat_id='+(state.boot?.user?.id||'')).then(r=>{if(!r.data?.ok)return toast(r.data?.detail||'Сначала сохраните VK App ID');const url=r.data.url;if(tg?.openLink)tg.openLink(url);else window.open(url,'_blank')});
-$('pairBtn').onclick=async function(){this.disabled=true;try{const keys=await XassE2E.ensureOwnerKeys();const r=await api('agents/pair-code',{method:'POST',body:{server_url:location.origin,e2e_public_jwk:keys.publicJwk}});this.disabled=false;if(!r.data?.ok)return toast(r.data?.detail||'Ошибка');state.connection=r.data.connection;$('pairPanel').style.display='block';$('pairCode').textContent=r.data.code;$('pairServerUrl').value=r.data.server_url||location.origin;$('pairExpiry').textContent='Ключ действует '+r.data.ttl_minutes+' мин. Снимки, файлы и буфер шифруются E2E. Обычные команды и их статус обрабатывает сервер.';if(r.data.qr_svg){const previous=$('pairQr').dataset.url;if(previous)URL.revokeObjectURL(previous);const url=URL.createObjectURL(new Blob([r.data.qr_svg],{type:'image/svg+xml'}));$('pairQr').src=url;$('pairQr').dataset.url=url;$('pairQr').classList.add('ready')}}catch(e){this.disabled=false;toast(e.message||'Не удалось создать подключение')}};function connection(){return state.connection?{...state.connection,server_url:$('pairServerUrl').value.trim(),pair_code:$('pairCode').textContent.trim()}:null}$('downloadPairBtn').onclick=()=>{const p=connection();if(!p)return;const url=URL.createObjectURL(new Blob([JSON.stringify(p,null,2)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='xass-connect.xass';a.click();setTimeout(()=>URL.revokeObjectURL(url),700)};$('copyPairBtn').onclick=()=>{const p=connection();if(!p)return;copyText('Сервер: '+p.server_url+'\nКлюч: '+p.pair_code).then(()=>toast('Скопировано'))};
+// The file, clipboard and QR refer to the same one-use Windows profile.
+let pairEpoch=0,pairTimer;
+function clearPcPair(){
+  pairEpoch++;
+  clearTimeout(pairTimer);
+  state.connection=null;
+  $('pairPanel').style.display='none';
+  $('pairCode').textContent='';
+  $('pairServerUrl').value='';
+  $('pairExpiry').textContent='';
+  const image=$('pairQr');
+  image.classList.remove('ready');
+  image.removeAttribute('src');
+  if(image.dataset.url)URL.revokeObjectURL(image.dataset.url);
+  delete image.dataset.url;
+}
+function checkedPcProfile(data,key){
+  const p=data?.connection, pub=p?.e2e_public_jwk;
+  if(!p||p.format!=='xass-connect'||p.version!==1||p.server_url!==location.origin||
+     !/^[A-Z2-9-]{4,64}$/.test(p.pair_code)||data.code!==p.pair_code||
+     !pub||pub.kty!=='EC'||pub.crv!=='P-256'||!pub.x||!pub.y||pub.x!==key.x||pub.y!==key.y||
+     !(Date.parse(p.expires_at)>Date.now()))return null;
+  return {format:'xass-connect',version:1,server_url:p.server_url,pair_code:p.pair_code,
+    expires_at:p.expires_at,source_name:p.source_name||'',auto_update:p.auto_update!==false,
+    e2e_public_jwk:{kty:'EC',crv:'P-256',x:pub.x,y:pub.y}};
+}
+function connection(){
+  const p=state.connection;
+  if(!p||Date.parse(p.expires_at)<=Date.now()){
+    clearPcPair();
+    toast('Срок действия кода истёк. Нажмите «Добавить ПК» ещё раз.');
+    return null;
+  }
+  return p;
+}
+function expirePcPair(){
+  if(!state.connection)return;
+  const left=Date.parse(state.connection.expires_at)-Date.now();
+  if(left<=0){clearPcPair();return;}
+  clearTimeout(pairTimer);
+  pairTimer=setTimeout(expirePcPair,Math.min(left,2147483647));
+}
+document.addEventListener('xass:logout',clearPcPair);
+window.addEventListener('pagehide',clearPcPair);
+document.addEventListener('visibilitychange',expirePcPair);
+$('monitorPair').addEventListener('click',clearPcPair);
+$('pairBtn').onclick=async function(){
+  if(this.disabled||$('monitorPair').disabled)return;
+  clearPcPair();
+  const ticket=pairEpoch;
+  this.disabled=$('monitorPair').disabled=true;
+  try{
+    if(demo)return toast('Код доступен только в личном XASS.');
+    const {publicJwk}=await XassE2E.ensureOwnerKeys();
+    if(ticket!==pairEpoch)return;
+    const r=await api('agents/pair-code',{method:'POST',body:{server_url:location.origin,e2e_public_jwk:publicJwk}});
+    if(ticket!==pairEpoch)return;
+    if(!r.data?.ok)return toast(typeof r.data?.detail==='string'?r.data.detail:'Не удалось получить код. Откройте XASS заново.');
+    const p=checkedPcProfile(r.data,publicJwk);
+    if(!p)return toast('Профиль не подтверждён. Проверьте время устройства и адрес XASS.');
+    state.connection=p;
+    $('pairCode').textContent=p.pair_code;
+    $('pairServerUrl').value=p.server_url;
+    $('pairExpiry').textContent='Одно подключение до '+new Date(p.expires_at).toLocaleTimeString('ru-RU')+
+      '. На ПК: Настройки → Подключение → Вставить JSON. Не передавайте код другим людям.';
+    $('pairPanel').style.display='block';
+    expirePcPair();
+    if(r.data.qr_svg){
+      const url=URL.createObjectURL(new Blob([r.data.qr_svg],{type:'image/svg+xml'}));
+      const image=$('pairQr');
+      image.src=url;image.dataset.url=url;image.classList.add('ready');
+    }
+  }catch{if(ticket===pairEpoch)toast('Не удалось создать защищённый профиль. Проверьте подключение и доступ к хранилищу браузера.');}
+  finally{this.disabled=$('monitorPair').disabled=false;}
+};
+$('downloadPairBtn').onclick=()=>{
+  const p=connection();
+  if(!p)return;
+  const url=URL.createObjectURL(new Blob([JSON.stringify(p,null,2)],{type:'application/json'}));
+  const a=document.createElement('a');a.href=url;a.download='xass-connect.xass';a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),2000);
+};
+async function copyPcPair(codeOnly){
+  const p=connection();
+  if(!p)return;
+  try {
+    const ok=await copyText(codeOnly?p.pair_code:JSON.stringify(p));
+    if(ok===false)throw Error();
+    toast(codeOnly?'Код скопирован':'Профиль скопирован. На ПК нажмите «Вставить JSON».');
+  } catch {toast('Браузер запретил копирование. Скачайте файл .xass или введите код вручную.');}
+}
+$('copyPairBtn').onclick=()=>copyPcPair(false);
+$('copyPcCodeBtn').onclick=()=>copyPcPair(true);
 $('downloadInstallerBtn').onclick=async function(){if(state.boot?.archive?.mode==='synology'){showView('home');$('xassApps').open=true;requestAnimationFrame(()=>$('xassApps').scrollIntoView({block:'start'}));return}if(demo)return toast('Демо: загрузка XASS-Setup.exe');this.disabled=true;const fallback=state.boot?.windows_installer?.fallback_url||'';try{const result=await api('agent-installer/ticket');if(!result.data?.ok)throw new Error(result.data?.detail||'Локальный установщик недоступен');const streamUrl='/proxy.php?_binary=1&_p='+encodeURIComponent(result.data.download_path),a=document.createElement('a');a.href=streamUrl;a.download=state.boot?.windows_installer?.file_name||'XASS-Setup.exe';document.body.appendChild(a);a.click();a.remove();toast('Загрузка установщика началась')}catch(e){if(fallback){if(tg?.openLink)tg.openLink(fallback);else window.open(fallback,'_blank');toast('Открываю резервную загрузку GitHub')}else toast(e.message||'Не удалось скачать установщик')}finally{setTimeout(()=>renderInstaller(state.boot.windows_installer||{}),700)}};
 async function loadUpdateStatus(){
   if (state.boot?.archive?.mode==='synology') return;
@@ -868,7 +960,19 @@ function telegramHealth(t) {
 async function loadDiagnostics(copy=false){try{const r=await api('diagnostics');if(!r.data?.ok)throw new Error(r.data?.detail||'Диагностика недоступна');const d=r.data,text=['Backend XASS '+d.app_version,'База: '+d.database.status,'Сайт: '+d.connection.status+(d.connection.latency_ms!=null?' · '+d.connection.latency_ms+' мс':''),'Telegram: '+telegramHealth(d.telegram),'Архив: '+d.archive.targets+' хранилищ · '+d.archive.media+' медиа','Диск: '+valueText(d.storage.disk_used_percent,'%')+' · свободно '+valueText(d.storage.disk_free_gb,' ГБ'),'Обновления: '+(d.updates.has_updates?'доступны':'актуально'),'Конфигурация: '+(d.configuration.ok?'OK':d.configuration.issues.join('; '))].join('\n');$('diagnosticResult').textContent=text;if(copy)await copyText(JSON.stringify(d,null,2));if(copy)toast('Безопасный отчёт скопирован')}catch(e){$('diagnosticResult').textContent=e.message||'Ошибка диагностики';toast(e.message)}}$('copyDiag').onclick=()=>loadDiagnostics(true);document.querySelectorAll('[data-diag-action]').forEach(btn=>btn.onclick=()=>{const action=btn.dataset.diagAction,run=async()=>{btn.disabled=true;try{if(action==='test-notification'){const r=await api('diagnostics/test-notification',{method:'POST'});if(!r.data?.ok)throw new Error(r.data?.detail||'Тест не выполнен');toast('Тестовое уведомление создано');loadNotifications();return}const dangerous=['restart_backend','rollback_update'].includes(action),proof=dangerous?await passkeyAction('diagnostics:'+action):'',source=(state.boot?.sources||[]).find(x=>x.is_online)?.source_name||'',r=await api('diagnostics/action',{method:'POST',headers:{'X-XASS-Action-Proof':proof},body:{action,source_name:source}});if(!r.data?.ok)throw new Error(r.data?.detail||'Действие не выполнено');toast(r.data.message||'Готово');loadDiagnostics()}catch(e){if(e?.name!=='NotAllowedError')toast(e.message)}finally{btn.disabled=false}};['restart_backend','rollback_update'].includes(action)?ask('Выполнить опасное действие восстановления?',ok=>ok&&run()):run()});
 $('logoutBtn').onclick=()=>{document.dispatchEvent(new Event('xass:logout'));return pwaApi('logout',{method:'POST'}).then(()=>location.reload())};
 $('logoutAllBtn').onclick=()=>ask('Завершить все standalone-сеансы XASS? На каждом устройстве потребуется новый вход.',async ok=>{if(!ok)return;try{const proof=await passkeyAction('sessions:logout-all'),r=await pwaApi('logout-all',{method:'POST',headers:{'X-XASS-Action-Proof':proof}});if(!r.data?.ok)throw new Error(r.data?.detail||'Не удалось завершить сеансы');document.dispatchEvent(new Event('xass:logout'));location.reload()}catch(e){if(e?.name!=='NotAllowedError')toast(e.message)}});
-$('revokePairBtn').onclick=()=>ask('Отозвать активный код привязки? Уже использованный код всё равно нельзя применить повторно.',async ok=>{if(!ok)return;const r=await api('agents/pair-code/revoke',{method:'POST'});if(r.data?.ok){$('pairPanel').style.display='none';toast('Код привязки отозван')}else toast(r.data?.detail||'Не удалось отозвать код')});
+$('revokePairBtn').onclick=()=>{
+  const ticket=pairEpoch;
+  ask('Отозвать активный код привязки? Уже использованный код нельзя применить повторно.',async ok=>{
+    if(!ok||ticket!==pairEpoch||$('pairBtn').disabled||$('monitorPair').disabled)return;
+    $('pairBtn').disabled=$('monitorPair').disabled=true;
+    try{
+      const r=await api('agents/pair-code/revoke',{method:'POST'});
+      if(r.data?.ok){clearPcPair();toast('Код привязки отозван');}
+      else toast('Не удалось отозвать код');
+    }catch{toast('Нет ответа сервера. Проверьте соединение и повторите отзыв.');}
+    finally{$('pairBtn').disabled=$('monitorPair').disabled=false;}
+  });
+};
 function loginReadiness(config={}){
   if (config.mini_app_signed_login) {
     const username = String(config.bot_username || '');
@@ -906,7 +1010,7 @@ demo||initData?loadBoot():initPwa();
 })();
 </script>
 <script src="/assets/xass-e2e.js?v=0140"></script>
-<script src="/assets/miniapp-control-center.js?v=0191"></script>
+<script src="/assets/miniapp-control-center.js?v=0226"></script>
 <script src="/assets/miniapp-music.js?v=0224"></script>
 <script src="/assets/miniapp-presentation.js?v=0224"></script>
 <script src="/assets/miniapp-hermes.js?v=0171"></script>

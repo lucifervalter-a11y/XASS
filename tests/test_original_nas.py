@@ -502,6 +502,37 @@ class OriginalTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await web.get(p+"status")).json()["request"]["state"],"unknown")
         self.assertFalse(await process_one(self.worker))
 
+    async def test_pc_profile_claim_across_synology_gateway(self):
+        from pc_client.connection_file import parse_connection_text
+        from cryptography.hazmat.primitives.asymmetric import ec
+        web = await self.inbox_gateway()
+        def public_key():
+            numbers = ec.generate_private_key(ec.SECP256R1()).public_key().public_numbers()
+            def binary(n):
+                return base64.urlsafe_b64encode(n.to_bytes(32, "big")).decode().rstrip("=")
+            return dict(kty="EC", crv="P-256", x=binary(numbers.x), y=binary(numbers.y))
+        owner, agent = public_key(), public_key()
+        response = await web.post("/proxy.php", params={"_p":"/api/mini/agents/pair-code"},
+            json={"server_url": "https://redvps.site", "e2e_public_jwk": owner})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["_s"], 200)
+        answer = json.loads(response.json()["_b"])
+        self.assertTrue(answer["ok"])
+        self.assertIn("no-store", response.headers["cache-control"])
+        profile = parse_connection_text(json.dumps(answer["connection"]))
+        self.assertEqual(profile.e2e_public_jwk, owner)
+        self.assertEqual(profile.server_url, "https://redvps.site")
+        self.assertEqual(profile.pair_code, answer["code"])
+        self.assertNotIn("agent_api_key", response.text)
+        del web.headers["X-Telegram-Init-Data"]
+        del web.headers["Origin"]
+        claim = {"source_name":"Test PC", "pair_code":profile.pair_code, "e2e_public_jwk":agent}
+        first = await web.post("/agent/pair/claim",json=claim)
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(first.json()["owner_e2e_public_jwk"], owner)
+        self.assertTrue(first.json()["agent_api_key"])
+        self.assertEqual((await web.post("/agent/pair/claim",json=claim)).status_code,400)
+
     async def test_real_gateway(self):
         from app import main
         src = Path(__file__).resolve().parents[1]
