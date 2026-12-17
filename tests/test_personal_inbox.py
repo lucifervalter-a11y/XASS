@@ -261,6 +261,29 @@ class InboxTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("business_connection_id",call.kwargs)
         self.assertEqual(self.worker.metrics["live_cards"],2)
 
+    async def test_service_chat_is_never_an_archive_recipient(self):
+        await self.worker.after_batch(0)
+        async with self.sessions() as s:
+            (await s.get(AppConfig, 1)).notify_chat_id = -400001
+            await s.commit()
+        await self.ingest(self.cb("enable", who=202))
+        await self.ingest(self.cb("restore", who=202))
+        self.clock = int(time.time())
+        for cid in ("a", "b"):
+            await self.ingest(self.msg("note-" + cid, cid=cid))
+            await self.ingest(self.gone(cid))
+        await self.worker.after_batch(4)
+        calls = self.client.send_message.await_args_list
+        self.assertEqual(sorted(call.args[0] for call in calls), [101, 202])
+        for call in calls:
+            private = call.args[0] == 101
+            self.assertIn("note-a" if private else "note-b", call.args[1])
+            self.assertNotIn("note-b" if private else "note-a", call.args[1])
+            self.assertFalse(call.kwargs["disable_notification"])
+            self.assertTrue(call.kwargs["protect_content"])
+        async with self.sessions() as s:
+            self.assertEqual((await s.get(AppConfig, 1)).notify_chat_id, -400001)
+
     async def test_same_dialog_owner_never_echoes_to_peer(self):
         await self.worker.after_batch(0)
         await self.ingest(self.cb("enable", who=202))

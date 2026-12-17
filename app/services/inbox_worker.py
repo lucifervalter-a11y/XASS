@@ -295,9 +295,11 @@ class PersonalWorker:
             # Callback has no independent click date. Old panels are intentionally inert.
             self.skipped += 1
             if (cb and stamp and stamp <= self.started and not self.syncing and
-                    cb.get("data") in {"xi:settings", "xi:diagnostics", "xi:restore", "xi:cards", "xi:digest",
-                                       "xi:sound", "xi:silent", "xi:mute", "xi:unmute", "xi:consent",
-                                       "xi:enable", "xi:pause"} and
+                    isinstance(cb.get("data"), str) and
+                    (cb["data"] in {"xi:settings", "xi:diagnostics", "xi:restore", "xi:cards", "xi:digest",
+                                    "xi:sound", "xi:silent", "xi:mute", "xi:unmute", "xi:consent",
+                                    "xi:enable", "xi:pause", "xi:info"} or
+                     (who == self.owner and cb["data"] in {"panel:settings", "owner:tools", "owner:help"})) and
                     self.backoff_until <= time.monotonic() and
                     await permitted(session, who, self.settings, view=True)):
                 session.add(seen)

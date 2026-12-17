@@ -7,7 +7,7 @@ import time
 
 from app.bot_api import TelegramApiError
 from app.services.heartbeat import enrolled_source_query
-from app.services.panel import dot_commands_help_text, main_panel_keyboard
+from app.services.panel import dot_commands_help_text, format_settings_text, main_panel_keyboard, settings_keyboard
 from app.telegram_handler import TelegramUpdateHandler
 
 URL = "https://redvps.site/miniapp.php"
@@ -52,7 +52,7 @@ class OwnerPanel(TelegramUpdateHandler):
     def _main_kb(self, config=None):
         return {"inline_keyboard": [
             [ENTRY],
-            [{"text": "Уведомления об удалениях", "web_app": {"url": URL + "?view=inbox-settings"}}],
+            self._notice_keys()[0],
             [{"text": "Музыка", "callback_data": "owner:music"},
              {"text": "Мой архив", "callback_data": "xi:home"}],
             [{"text": "Обмен", "web_app": {"url": URL + "?view=link"}},
@@ -63,6 +63,21 @@ class OwnerPanel(TelegramUpdateHandler):
              {"text": "Справка", "callback_data": "owner:help"}],
         ]}
 
+    @staticmethod
+    def _notice_keys():
+        return [
+            [{"text": "Уведомления об удалениях", "web_app": {"url": URL + "?view=inbox-settings"}}],
+            [{"text": "Карточки и звук", "callback_data": "xi:settings"},
+             {"text": "Проверка доставки", "callback_data": "xi:diagnostics"}],
+        ]
+
+    def _settings_kb(self):
+        rows = settings_keyboard(private_archive=True)["inline_keyboard"]
+        return {"inline_keyboard": [*self._notice_keys(), *rows]}
+
+    def _settings_text(self, config):
+        return format_settings_text(config, private_archive=True)
+
     def _tools_kb(self):
         rows = main_panel_keyboard()["inline_keyboard"]
         # The NAS is managed by Container Manager, not the old systemd/git updater.
@@ -70,7 +85,8 @@ class OwnerPanel(TelegramUpdateHandler):
             for button in row:
                 if button["callback_data"] == "panel:update":
                     button.update(text="🗂 Мой архив", callback_data="xi:home")
-        return {"inline_keyboard": [*rows, [{"text": "Назад", "callback_data": "panel:home"}]]}
+        return {"inline_keyboard": [self._notice_keys()[0], *rows,
+                                    [{"text": "Назад", "callback_data": "panel:home"}]]}
 
     @property
     def registration_metrics(self):
@@ -175,9 +191,22 @@ class OwnerPanel(TelegramUpdateHandler):
                 [{"text": "Назад", "callback_data": "panel:home"}],
             ]})
         if head in {"/help", ".help", "owner:help"}:
-            return await answer(dot_commands_help_text() +
-                "\n\n/link — обмен между устройствами · /ai — вопросы и разбор чата · /models — модели ИИ"
-                "\n/new — пропущенное · /changes — правки и удаления\n/settings — личный архив")
+            return await answer(
+                "Команды бота · XASS\n\nУдаления и правки\n"
+                "Если в архиве сообщение есть, а в личке нет, откройте «Уведомления об удалениях». "
+                "Там можно проверить привязку, включить карточки и прислать себе тест.\n\n"
+                "/settings — карточки и звук\n/diagnostics — проверить доставку\n"
+                "/deleted — удалённые · /edited — правки\n/new — пропущенное · /changes — вся история\n\n"
+                "/link — обмен между устройствами\n/music — музыка · /pc — компьютер\n"
+                "/ai — открыть ИИ · /models — модели", {"inline_keyboard": [
+                    [ENTRY], *self._notice_keys(),
+                    [{"text": "Все команды", "callback_data": "owner:commands"},
+                     {"text": "Назад", "callback_data": "panel:home"}],
+                ]})
+        if head == "owner:commands" and cb:
+            return await answer(dot_commands_help_text(), {"inline_keyboard": [
+                [{"text": "К справке", "callback_data": "owner:help"}],
+            ]})
         if head in {"/webapp", "/miniapp", "/app"}:
             return await answer("XASS · Центр управления", {"inline_keyboard": [[ENTRY]]})
         if head in {"/music", "/muz", "owner:music"} and (cb or len(text.split()) == 1):

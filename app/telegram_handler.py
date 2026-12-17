@@ -1136,35 +1136,35 @@ class TelegramUpdateHandler:
             return
         if command == "/seturl":
             await self._handle_set_url_command(session, config, chat_id, user_id, text)
-            await self._safe_send(chat_id, format_settings_text(await get_or_create_app_config(session, self.settings)), reply_markup=settings_keyboard())
+            await self._safe_send(chat_id, self._settings_text(await get_or_create_app_config(session, self.settings)), reply_markup=self._settings_kb())
             return
         if command == "/setiphoneshortcut":
             await self._handle_set_iphone_shortcut_command(session, config, chat_id, user_id, text)
-            await self._safe_send(chat_id, format_settings_text(await get_or_create_app_config(session, self.settings)), reply_markup=settings_keyboard())
+            await self._safe_send(chat_id, self._settings_text(await get_or_create_app_config(session, self.settings)), reply_markup=self._settings_kb())
             return
         if command == "/away":
             await self._handle_away_command(session, config, user_id, chat_id, text)
-            await self._safe_send(chat_id, format_settings_text(await get_or_create_app_config(session, self.settings)), reply_markup=settings_keyboard())
+            await self._safe_send(chat_id, self._settings_text(await get_or_create_app_config(session, self.settings)), reply_markup=self._settings_kb())
             return
         if command == "/awayfor":
             await self._handle_away_for_command(session, config, user_id, chat_id, text)
-            await self._safe_send(chat_id, format_settings_text(await get_or_create_app_config(session, self.settings)), reply_markup=settings_keyboard())
+            await self._safe_send(chat_id, self._settings_text(await get_or_create_app_config(session, self.settings)), reply_markup=self._settings_kb())
             return
         if command == "/awaytime":
             await self._handle_away_time_command(session, config, user_id, chat_id, text)
-            await self._safe_send(chat_id, format_settings_text(await get_or_create_app_config(session, self.settings)), reply_markup=settings_keyboard())
+            await self._safe_send(chat_id, self._settings_text(await get_or_create_app_config(session, self.settings)), reply_markup=self._settings_kb())
             return
         if command == "/awayallow":
             await self._handle_away_allow_command(session, config, user_id, chat_id, text)
-            await self._safe_send(chat_id, format_settings_text(await get_or_create_app_config(session, self.settings)), reply_markup=settings_keyboard())
+            await self._safe_send(chat_id, self._settings_text(await get_or_create_app_config(session, self.settings)), reply_markup=self._settings_kb())
             return
         if command == "/quiettime":
             await self._handle_quiet_time_command(session, config, user_id, chat_id, text)
-            await self._safe_send(chat_id, format_settings_text(await get_or_create_app_config(session, self.settings)), reply_markup=settings_keyboard())
+            await self._safe_send(chat_id, self._settings_text(await get_or_create_app_config(session, self.settings)), reply_markup=self._settings_kb())
             return
         if command == "/awaytext":
             await self._handle_away_text_command(session, config, user_id, chat_id, text)
-            await self._safe_send(chat_id, format_settings_text(await get_or_create_app_config(session, self.settings)), reply_markup=settings_keyboard())
+            await self._safe_send(chat_id, self._settings_text(await get_or_create_app_config(session, self.settings)), reply_markup=self._settings_kb())
             return
         if command == "/pcname":
             await self._handle_pcname_command(session, chat_id, user_id, text)
@@ -1965,6 +1965,12 @@ class TelegramUpdateHandler:
             return None
         return f"{split.scheme}://{split.netloc}/miniapp.php"
 
+    def _settings_kb(self) -> dict:
+        return settings_keyboard()
+
+    def _settings_text(self, config: AppConfig) -> str:
+        return format_settings_text(config)
+
     def _main_kb(self, config: "AppConfig | None") -> dict:
         """Main panel keyboard always including Mini App WebApp button when URL is known."""
         kb = main_panel_keyboard()
@@ -2739,7 +2745,7 @@ class TelegramUpdateHandler:
             await self._show_projects_panel(chat_id=chat_id, message_id=message_id, page=0)
             return
         if data == "panel:settings":
-            await self._safe_edit_or_send(chat_id, message_id, format_settings_text(config), settings_keyboard())
+            await self._safe_edit_or_send(chat_id, message_id, self._settings_text(config), self._settings_kb())
             return
         if data.startswith("profile:"):
             if not is_owner(user_id, self.settings):
@@ -2807,15 +2813,15 @@ class TelegramUpdateHandler:
             return
         if data == "settings:save_mode":
             config = await cycle_save_mode(session, config, user_id)
-            await self._safe_edit_or_send(chat_id, message_id, format_settings_text(config), settings_keyboard())
+            await self._safe_edit_or_send(chat_id, message_id, self._settings_text(config), self._settings_kb())
             return
         if data == "settings:timeout":
             config = await cycle_timeout(session, config, user_id)
-            await self._safe_edit_or_send(chat_id, message_id, format_settings_text(config), settings_keyboard())
+            await self._safe_edit_or_send(chat_id, message_id, self._settings_text(config), self._settings_kb())
             return
         if data == "settings:quiet":
             config = await toggle_quiet_hours(session, config, user_id)
-            await self._safe_edit_or_send(chat_id, message_id, format_settings_text(config), settings_keyboard())
+            await self._safe_edit_or_send(chat_id, message_id, self._settings_text(config), self._settings_kb())
             return
         if data == "settings:quiet_time":
             text = (
@@ -2840,7 +2846,7 @@ class TelegramUpdateHandler:
             try:
                 start_minute, end_minute = parse_time_range(value)
             except ValueError as exc:
-                await self._safe_edit_or_send(chat_id, message_id, f"Ошибка: {exc}", settings_keyboard())
+                await self._safe_edit_or_send(chat_id, message_id, f"Ошибка: {exc}", self._settings_kb())
                 return
             config = await set_quiet_hours_window(
                 session,
@@ -2849,11 +2855,11 @@ class TelegramUpdateHandler:
                 end_minute=end_minute,
                 actor_user_id=user_id,
             )
-            await self._safe_edit_or_send(chat_id, message_id, format_settings_text(config), settings_keyboard())
+            await self._safe_edit_or_send(chat_id, message_id, self._settings_text(config), self._settings_kb())
             return
         if data == "settings:away_toggle":
             config = await toggle_away_mode(session, config, user_id)
-            await self._safe_edit_or_send(chat_id, message_id, format_settings_text(config), settings_keyboard())
+            await self._safe_edit_or_send(chat_id, message_id, self._settings_text(config), self._settings_kb())
             return
         if data == "settings:away_for":
             text = (
@@ -2883,14 +2889,14 @@ class TelegramUpdateHandler:
         if data.startswith("settings:away_for:set:"):
             minutes_text = data.split(":", maxsplit=3)[3]
             if not minutes_text.isdigit():
-                await self._safe_edit_or_send(chat_id, message_id, "Ошибка: минуты должны быть числом.", settings_keyboard())
+                await self._safe_edit_or_send(chat_id, message_id, "Ошибка: минуты должны быть числом.", self._settings_kb())
                 return
             config = await set_away_for_minutes(session, config, minutes=int(minutes_text), actor_user_id=user_id)
-            await self._safe_edit_or_send(chat_id, message_id, format_settings_text(config), settings_keyboard())
+            await self._safe_edit_or_send(chat_id, message_id, self._settings_text(config), self._settings_kb())
             return
         if data == "settings:away_for:off":
             config = await clear_away_until(session, config, user_id)
-            await self._safe_edit_or_send(chat_id, message_id, format_settings_text(config), settings_keyboard())
+            await self._safe_edit_or_send(chat_id, message_id, self._settings_text(config), self._settings_kb())
             return
         if data == "settings:away_schedule":
             text = (
@@ -2917,7 +2923,7 @@ class TelegramUpdateHandler:
             try:
                 start_minute, end_minute = parse_time_range(value)
             except ValueError as exc:
-                await self._safe_edit_or_send(chat_id, message_id, f"Ошибка: {exc}", settings_keyboard())
+                await self._safe_edit_or_send(chat_id, message_id, f"Ошибка: {exc}", self._settings_kb())
                 return
             config = await set_away_schedule(
                 session,
@@ -2927,7 +2933,7 @@ class TelegramUpdateHandler:
                 end_minute=end_minute,
                 actor_user_id=user_id,
             )
-            await self._safe_edit_or_send(chat_id, message_id, format_settings_text(config), settings_keyboard())
+            await self._safe_edit_or_send(chat_id, message_id, self._settings_text(config), self._settings_kb())
             return
         if data == "settings:away_schedule:off":
             config = await set_away_schedule(
@@ -2938,7 +2944,7 @@ class TelegramUpdateHandler:
                 end_minute=config.away_schedule_end_minute,
                 actor_user_id=user_id,
             )
-            await self._safe_edit_or_send(chat_id, message_id, format_settings_text(config), settings_keyboard())
+            await self._safe_edit_or_send(chat_id, message_id, self._settings_text(config), self._settings_kb())
             return
         if data == "settings:away_bypass":
             text = self._away_allow_list_text(config)
@@ -2984,11 +2990,11 @@ class TelegramUpdateHandler:
                 "/awaytime 22:00-08:00\n"
                 "/awayallow list"
             )
-            await self._safe_edit_or_send(chat_id, message_id, text, settings_keyboard())
+            await self._safe_edit_or_send(chat_id, message_id, text, self._settings_kb())
             return
         if data == "settings:set_notify_chat" and chat_id is not None:
             config = await set_notify_chat(session, config, chat_id, user_id)
-            await self._safe_edit_or_send(chat_id, message_id, format_settings_text(config), settings_keyboard())
+            await self._safe_edit_or_send(chat_id, message_id, self._settings_text(config), self._settings_kb())
             return
         if data == "settings:set_url":
             current_url = self._guess_public_base_url(config) or "-"
@@ -3004,7 +3010,7 @@ class TelegramUpdateHandler:
                 "/seturl off\n\n"
                 f"Текущий URL: {current_url}"
             )
-            await self._safe_edit_or_send(chat_id, message_id, text, settings_keyboard())
+            await self._safe_edit_or_send(chat_id, message_id, text, self._settings_kb())
             return
         if data == "settings:set_iphone_shortcut_url":
             current_url = self._iphone_shortcut_import_url(config) or "-"
@@ -3018,7 +3024,7 @@ class TelegramUpdateHandler:
                 "/setiphoneshortcut off\n\n"
                 f"Текущий URL: {current_url}"
             )
-            await self._safe_edit_or_send(chat_id, message_id, text, settings_keyboard())
+            await self._safe_edit_or_send(chat_id, message_id, text, self._settings_kb())
             return
 
     async def _show_projects_panel(self, *, chat_id: int | None, message_id: int | None, page: int = 0) -> None:

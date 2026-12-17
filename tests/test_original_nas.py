@@ -40,7 +40,9 @@ class OriginalTests(unittest.IsolatedAsyncioTestCase):
         td = tempfile.TemporaryDirectory()
         self.addCleanup(td.cleanup)
         self.root = Path(td.name)
-        self.engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        # Use the same connection isolation as the NAS. In-memory SQLite shares a
+        # single connection: closing a background reader rolls back the poller's write.
+        self.engine = create_async_engine("sqlite+aiosqlite:///" + (self.root / "test.db").as_posix())
         register_models()
         async with self.engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
@@ -94,6 +96,104 @@ class OriginalTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("web_app",str(self.api.send_message.call_args.kwargs))
         await self.consume(9,"/changes")
         self.assertIn("изменени",self.api.send_message.call_args.args[1].lower())
+
+    async def press(self, seq, kb, action, *, who=101, old=False):
+        self.assertIn(action, [b.get("callback_data") for row in kb["inline_keyboard"] for b in row])
+        async with self.db() as session:
+            await self.worker.handle_update(session, {"update_id": seq, "callback_query": {
+                "id": str(seq), "data": action, "from": {"id": who},
+                "message": {"date": self.now - 10 if old else self.now, "message_id": 91,
+                            "chat": {"type": "private", "id": who},
+                            "from": {"is_bot": True, "id": 99999}, "reply_markup": kb}}})
+
+    def assert_notice_actions(self, kb):
+        buttons = [b for row in kb["inline_keyboard"] for b in row]
+        self.assertEqual([b["web_app"]["url"] for b in buttons if "inbox-settings" in str(b)],
+                         ["https://redvps.site/miniapp.php?view=inbox-settings"])
+        for action in ("xi:settings", "xi:diagnostics"):
+            self.assertEqual(sum(b.get("callback_data") == action for b in buttons), 1)
+        self.assertTrue(all(kb["inline_keyboard"]))
+
+    async def test_parallel_web_read_cannot_discard_an_uncommitted_deletion(self):
+        # The poller, read-only Web view and background tasks use independent
+        # sessions. Closing a read transaction must not roll back a pending write.
+        from app.inbox_models import InboxVersion as Event
+        from sqlalchemy import func, select
+        await self.worker.after_batch(0)
+        async with self.db() as writer:
+            incoming = {"business_connection_id":"a",
+                        "chat":{"type":"private","id":777,"first_name":"Demo"}}
+            cfg = await writer.get(AppConfig, 1)
+            await self.worker.bindings.accept(writer, {"update_id":401, "business_message":dict(
+                incoming, message_id=9,date=int(time.time()),text="not-committed")}, cfg)
+            await writer.commit()
+            await self.worker.bindings.accept(writer, {"update_id":402,
+                "deleted_business_messages":dict(incoming, message_ids=[9])}, cfg)
+            await writer.flush()
+            deleted = select(func.count()).select_from(Event).where(Event.kind == "delete")
+            self.assertEqual(await writer.scalar(deleted), 1)
+            async with self.db() as reader:
+                self.assertIsNotNone(await reader.get(AppConfig, 1))
+                self.assertEqual(await reader.scalar(deleted), 0)
+            self.assertEqual(await writer.scalar(deleted), 1)
+            await writer.commit()
+        async with self.db() as check:
+            self.assertEqual(await check.scalar(deleted), 1)
+        await self.worker.offers(catchup=False)
+        self.api.send_message.assert_awaited_once()
+        self.assertIn("not-committed", self.api.send_message.call_args.args[1])
+
+    async def test_owner_tools_settings_link_to_real_private_notices_after_changes(self):
+        await self.consume(10, "/tools")
+        keys = self.api.send_message.call_args.kwargs["reply_markup"]
+        await self.press(11, keys, "panel:settings")
+        first = self.api.edit_message_text.call_args.kwargs
+        self.assert_notice_actions(first["reply_markup"])
+        self.assertIn("личный чат", first["text"])
+        self.assertNotIn("Чат уведомлений:", first["text"])
+        self.assertNotIn("None", first["text"])
+        await self.press(12, first["reply_markup"], "settings:quiet")
+        again = self.api.edit_message_text.call_args.kwargs
+        self.assert_notice_actions(again["reply_markup"])
+        self.assertNotIn("Чат уведомлений:", again["text"])
+        await self.press(13, again["reply_markup"], "xi:settings")
+        archive = self.api.edit_message_text.call_args
+        self.assertIn("Настройки архива", archive.args[2])
+        await self.press(14, archive.kwargs["reply_markup"], "xi:diagnostics")
+        self.assertIn("Проверка архива", self.api.edit_message_text.call_args.args[2])
+        self.assertEqual(self.api.edit_message_text.call_args.args[0], 101)
+        self.api.send_message.assert_awaited_once()
+
+    async def test_help_owner_and_invitee_open_notice_settings_without_admin_crossover(self):
+        await self.consume(21, "/help")
+        first = self.api.send_message.call_args
+        self.assertIn("/diagnostics", first.args[1])
+        self.assert_notice_actions(first.kwargs["reply_markup"])
+        await self.press(22, first.kwargs["reply_markup"], "xi:settings")
+        self.assertIn("Настройки архива", self.api.edit_message_text.call_args.args[2])
+        await self.consume(23, "/grant 202")
+        await self.consume(24, "/help", who=202)
+        second = self.api.send_message.call_args
+        self.assertEqual(second.args[0], 202)
+        self.assert_notice_actions(second.kwargs["reply_markup"])
+        self.assertNotIn("panel:", str(second))
+        self.assertNotIn("/ai", str(second))
+        await self.press(25, second.kwargs["reply_markup"], "xi:settings", who=202)
+        self.assertIn("Настройки архива", self.api.edit_message_text.call_args.args[2])
+        self.assertEqual(self.api.edit_message_text.call_args.args[0], 202)
+
+    async def test_stale_settings_menu_prompts_privately_and_never_toggles(self):
+        await self.worker.after_batch(0)
+        kb = self.panel._tools_kb()
+        await self.press(31, kb, "panel:settings", old=True)
+        self.api.answer_callback_query.assert_awaited_once()
+        alert = self.api.answer_callback_query.await_args.kwargs
+        self.assertTrue(alert["show_alert"])
+        self.assertIn("/settings", alert["text"])
+        await self.press(32, kb, "panel:settings", who=202, old=True)
+        self.api.answer_callback_query.assert_awaited_once()
+        self.api.edit_message_text.assert_not_called()
+        self.api.send_message.assert_not_called()
 
     def signed(self, **kw):
         return auth(self.private,**kw)

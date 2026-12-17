@@ -51,7 +51,7 @@ def main_panel_keyboard() -> dict:
     }
 
 
-def settings_keyboard() -> dict:
+def settings_keyboard(*, private_archive: bool = False) -> dict:
     return {
         "inline_keyboard": [
             [
@@ -72,7 +72,8 @@ def settings_keyboard() -> dict:
             ],
             [
                 {"text": "Текст автоответа", "callback_data": "settings:away_help"},
-                {"text": "Чат уведомлений", "callback_data": "settings:set_notify_chat"},
+                {"text": "Присылать служебные сюда" if private_archive else "Чат уведомлений",
+                 "callback_data": "settings:set_notify_chat"},
             ],
             [
                 {"text": "URL сервера", "callback_data": "settings:set_url"},
@@ -284,7 +285,7 @@ def format_logs_text(logs: list[MessageLog]) -> str:
     return "\n".join(lines)
 
 
-def format_settings_text(config: AppConfig) -> str:
+def format_settings_text(config: AppConfig, *, private_archive: bool = False) -> str:
     away_message = (config.away_mode_message or DEFAULT_AWAY_MESSAGE).replace("\n", " ")
     away_message = away_message[:140] + ("..." if len(away_message) > 140 else "")
 
@@ -292,10 +293,15 @@ def format_settings_text(config: AppConfig) -> str:
     away_schedule_range = format_time_range(config.away_schedule_start_minute, config.away_schedule_end_minute)
     away_until = _fmt_dt(config.away_until_at)
     bypass_count = len(get_away_bypass_user_ids(config))
+    hint = ("Удаления и правки приходят только в ваш личный чат с XASS. "
+            "Проверьте карточки и звук отдельно от служебных сообщений.\n\n"
+            if private_archive else "---------\n")
+    target = ("Чат служебных сообщений" if private_archive else "Чат уведомлений")
+    destination = (config.notify_chat_id or "по умолчанию") if private_archive else config.notify_chat_id
 
     return (
         "Настройки\n"
-        "---------\n"
+        f"{hint}"
         f"Режим сохранения: {config.save_mode}\n"
         f"Таймаут heartbeat: {config.heartbeat_timeout_minutes} мин.\n"
         f"Тихие часы: {'вкл' if config.quiet_hours_enabled else 'выкл'} ({quiet_range})\n"
@@ -304,7 +310,7 @@ def format_settings_text(config: AppConfig) -> str:
         f"Расписание «Не в сети»: {'вкл' if config.away_schedule_enabled else 'выкл'} ({away_schedule_range})\n"
         f"Кому можно писать в режиме «не в сети»: {bypass_count}\n"
         f"Автоответ: {away_message}\n"
-        f"Чат уведомлений: {config.notify_chat_id}\n"
+        f"{target}: {destination}\n"
         f"URL сервера: {config.service_base_url or '-'}\n"
         f"Shortcut iPhone: {config.iphone_shortcut_url or '-'}"
     )
