@@ -26,6 +26,8 @@ internal static class Program
             await ChangedGuard("restored window during preparation cancels prepared job", s => s with { WindowVisible = true });
             await ChangedGuard("opt-out during preparation cancels prepared job", s => s with { Enabled = false });
             await ChangedGuard("pairing begun during preparation prevents shutdown", s => s with { Pairing = true });
+            Check(!NativeAutomaticUpdatePolicy.AllowsShutdown(Good with { ExchangeBusy = true }), "a minimized exchange is not idle");
+            await ChangedGuard("a new exchange session cancels the prepared update", s => s with { ExchangeBusy = true });
             await ChangedGuard("new music action prevents shutdown", s => s with { MusicBusy = true });
             foreach (string playback in new[] { "playing", "paused", "loading", "stopping" })
                 await ChangedGuard("playback " + playback + " prevents shutdown", s => s with { MusicState = playback });

@@ -38,6 +38,9 @@ public sealed partial class MainWindow
     private readonly TextBlock nativeInstalledStatus = DLabel(""), nativeSelectedStatus = DLabel("");
     private readonly TextBlock nativeAgentUpdateStatus = DLabel("");
     private Button checkNativeUpdate = new(), rollbackNativeUpdate = new(), reviewRemoteNativeUpdate = new();
+    private Button cancelNativeUpdate = new();
+    private Border? requestCard;
+    private readonly TextBlock nativeRevisionStatus = DLabel("");
     private readonly TextBlock nativeRemoteUpdateStatus = DLabel("Запросов с сервера нет.");
     private long remoteNativeRequestId;
     private bool nativeChannelChoiceInProgress;
@@ -99,7 +102,8 @@ public sealed partial class MainWindow
         var commands = AddDesktopPage("commands", "Команды", Symbol.More);
         commands.Children.Add(DLabel("Локальные действия", 24));
         commands.Children.Add(DActions(DButton("Проверить связь", CheckDesktopHealthAsync), DButton("Перезапустить агент", RestartDesktopAgentAsync),
-            DButton("Проверить обновление", CheckNativeUpdateAsync), DButton("Снимок экранов", ScreenshotDesktopAsync),
+            DButton("Проверить обновление", () => { SelectDesktopPage("updates"); return CheckNativeUpdateAsync(); }),
+            DButton("Снимок экранов", ScreenshotDesktopAsync),
             DButton("Показать буфер обмена", ClipboardDesktopAsync), DButton("Заблокировать ПК", LockDesktopAsync)));
         commands.Children.Add(DLabel("Снимок сохраняется только в Pictures\\XASS. Содержимое буфера обмена отображается локально."));
         commands.Children.Add(DButton("Выйти из XASS", QuitDesktopAsync));
@@ -275,9 +279,15 @@ public sealed partial class MainWindow
             DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
             {
                 if (closed || !ManualPairing.IsExpanded || ConnectionPage.Visibility != Visibility.Visible) return;
-                PairingFields.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = .5, AnimationDesired = false });
                 if (pairServer.Text.Length == 0) pairServer.Focus(FocusState.Programmatic);
                 else pairCode.Focus(FocusState.Programmatic);
+                // The initial focus can move the field just inside the viewport
+                // while leaving the submit button below it. Re-measure the
+                // expander, then position the whole panel after the focus scroll.
+                ConnectionPage.UpdateLayout();
+                ManualPairing.StartBringIntoView(new BringIntoViewOptions {
+                    VerticalAlignmentRatio = 0, AnimationDesired = false
+                });
             });
         };
         pairingStatus.TextWrapping = TextWrapping.Wrap;
@@ -681,24 +691,52 @@ public sealed partial class MainWindow
     private void BuildUpdatesPanel()
     {
         var page = AddDesktopPage("updates", "Обновления", Symbol.Download);
-        installUpdate = DButton("Скачать и установить", InstallNativeUpdateAsync); installUpdate.IsEnabled = false;
+        page.MaxWidth = 840;
+        installUpdate = DButton("Скачать и установить", InstallNativeUpdateAsync);
         checkNativeUpdate = DButton("Проверить обновления", CheckNativeUpdateAsync);
         rollbackNativeUpdate = DButton("Вернуться к предыдущей установке", RollbackNativeUpdateAsync);
         reviewRemoteNativeUpdate = DButton("Рассмотреть запрос сервера", ReviewRemoteNativeUpdateAsync);
+        cancelNativeUpdate = DButton("Отменить подготовку", () =>
+        {
+            if (!nativeUpdateCommitAuthorized) nativeUpdateCancellation?.Cancel();
+            RefreshNativeUpdateControls();
+            return Task.CompletedTask;
+        });
+        if (Application.Current.Resources.TryGetValue("AccentButtonStyle", out var accent) && accent is Style style)
+            installUpdate.Style = style;
         nativeUpdateChannel.Items.Add(new ComboBoxItem { Content = "Релиз", Tag = NativeReleaseChannel.Stable.Distribution });
         nativeUpdateChannel.Items.Add(new ComboBoxItem { Content = "Бета", Tag = NativeReleaseChannel.Test.Distribution });
         nativeUpdateChannel.SelectedIndex = nativeUpdateSelection.Selected.Prerelease ? 1 : 0;
         nativeUpdateChannel.SelectionChanged += async (_, _) => await ChangeNativeUpdateChannelAsync();
-        page.Children.Add(nativeInstalledStatus); page.Children.Add(nativeUpdateChannel); page.Children.Add(nativeSelectedStatus);
-        page.Children.Add(updateStatus); page.Children.Add(DActions(checkNativeUpdate, installUpdate,
-            DButton("Перезапустить агент", RestartDesktopAgentAsync), DButton("Отменить подготовку", () => { nativeUpdateCancellation?.Cancel(); return Task.CompletedTask; })));
-        page.Children.Add(updateProgress);
-        page.Children.Add(rollbackNativeUpdate);
-        page.Children.Add(nativeRemoteUpdateStatus); page.Children.Add(reviewRemoteNativeUpdate);
-        page.Children.Add(DLabel("Сервер может запросить проверку, установку из канала или возврат к предыдущей установке. Здесь вы выбираете и подтверждаете пакет; запрос сервера сам по себе не закрывает XASS. Пакеты всегда берутся из официального GitHub, не по присланной ссылке. Ручной возврат использует резервную копию последней успешной установки, а не произвольную старую версию. Профиль не откатывается; совместимость старой программы с новыми данными не гарантируется."));
-        page.Children.Add(DLabel("Релиз — проверенные выпуски. Бета — предварительные версии. Выбор сохраняется отдельно от установленного пакета и применяется к ручным и автоматическим проверкам. Возврат на релиз не откатывает версию: если релиз старее, XASS дождётся подходящего выпуска. Во время проверки, загрузки и установки менять канал нельзя."));
-        page.Children.Add(DLabel("Принимаются только нативные пакеты официального репозитория XASS. SHA-256 и резервная копия проверяются перед установкой; при неудачном запуске выполняется откат. Выбор канала не изменяет старый Python-клиент и его автообновления."));
-        page.Children.Add(new Expander { Header = "Служебный агент и история установки", Content = nativeAgentUpdateStatus, HorizontalAlignment = HorizontalAlignment.Stretch });
+
+        nativeInstalledStatus.FontSize = 21;
+        nativeInstalledStatus.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+        nativeRevisionStatus.IsTextSelectionEnabled = true;
+        updateStatus.TextWrapping = TextWrapping.Wrap;
+        updateStatus.Text = NativeRuntimeMode.IsTestMode
+            ? "В изолированном профиле обновления отключены."
+            : "Проверьте, есть ли новая версия для Windows.";
+        page.Children.Add(StudioCard(DStack(nativeInstalledStatus, updateStatus, updateProgress,
+            DActions(installUpdate, checkNativeUpdate, cancelNativeUpdate))));
+        requestCard = StudioCard(DStack(nativeRemoteUpdateStatus, reviewRemoteNativeUpdate));
+        page.Children.Add(requestCard);
+        page.Children.Add(StudioCard(DStack(nativeUpdateChannel, nativeSelectedStatus)));
+        var restart = DButton("Перезапустить агент", RestartDesktopAgentAsync);
+        restart.IsEnabled = NativeRuntimeMode.AllowBackgroundServices;
+        page.Children.Add(new Expander {
+            Header = "Резервная копия и откат", HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Content = DStack(
+                DLabel("Перед установкой XASS проверяет SHA-256 и резервную копию. Если новая версия не запустится, программа попытается восстановить предыдущую."),
+                DLabel("Ручной возврат восстанавливает только программу. Настройки, привязка и архив не откатываются. Старый клиент может не поддерживать новые данные."),
+                rollbackNativeUpdate)
+        });
+        page.Children.Add(new Expander {
+            Header = "Версия и служебный агент", HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Content = DStack(nativeRevisionStatus, nativeAgentUpdateStatus, restart,
+                DLabel("Установщики берутся только из репозитория XASS на GitHub. Запрос от сервера требует вашего подтверждения. Выбор канала не изменяет старый Python-клиент."))
+        });
         RefreshNativeUpdateControls();
     }
     private void RefreshNativeUpdateControls()
@@ -710,9 +748,25 @@ public sealed partial class MainWindow
         reviewRemoteNativeUpdate.IsEnabled = idle && NativeRuntimeMode.AllowUpdates && remoteNativeRequestId > 0;
         installUpdate.IsEnabled = idle && NativeRuntimeMode.AllowUpdates && availableNativeUpdate is { } available
             && available.Distribution == nativeUpdateSelection.Selected.Distribution;
-        nativeInstalledStatus.Text = $"Установлено: XASS {InstalledNativeVersion()} · {installedNativeChannel.DisplayName}\nРевизия: {InstalledNativeRevision()}";
+        installUpdate.Visibility = availableNativeUpdate is not null && !nativeUpdateRunning &&
+            availableNativeUpdate.Distribution == nativeUpdateSelection.Selected.Distribution
+            ? Visibility.Visible : Visibility.Collapsed;
+        cancelNativeUpdate.Visibility = nativeUpdateRunning && !nativeUpdateCommitAuthorized &&
+            nativeUpdateCancellation is { IsCancellationRequested: false }
+            ? Visibility.Visible : Visibility.Collapsed;
+        checkNativeUpdate.Visibility = nativeUpdateRunning ? Visibility.Collapsed : Visibility.Visible;
+        if (requestCard is not null)
+            requestCard.Visibility = remoteNativeRequestId > 0 ? Visibility.Visible : Visibility.Collapsed;
+        string revision = InstalledNativeRevision();
+        nativeRevisionStatus.Text = revision.Length == 0 ? "Локальная сборка без номера ревизии" : $"Ревизия: {revision}";
+        nativeInstalledStatus.Text = revision.Length == 0 && NativeRuntimeMode.IsTestMode
+            ? "XASS · Изолированный профиль"
+            : $"Установлено: XASS {InstalledNativeVersion()} · {installedNativeChannel.DisplayName}";
         nativeSelectedStatus.Text = $"Выбран канал: {nativeUpdateSelection.Selected.DisplayName}. "
-            + (nativeUpdateSelection.Selected == installedNativeChannel ? "Канал установленного пакета совпадает." : "Установленный пакет пока не изменён; канал пакета сменится после успешной установки.");
+            + (nativeUpdateSelection.Selected.Prerelease
+                ? "Тестовые сборки появляются раньше, но могут содержать ошибки."
+                : "Если стабильный выпуск старее, XASS дождётся новой версии.")
+            + (nativeUpdateSelection.Selected == installedNativeChannel ? "" : " Установленный пакет пока не изменён.");
     }
     private async Task ChangeNativeUpdateChannelAsync()
     {
@@ -789,8 +843,9 @@ public sealed partial class MainWindow
             using var nativeUpdates = new NativeUpdateClient(operation.Channel);
             var result = await nativeUpdates.CheckForInstallationAsync(InstalledNativeRevision(), InstalledNativeVersion(), installedNativeChannel, lifetime.Token);
             availableNativeUpdate = result.Availability == NativeUpdateAvailability.Available ? result.Update : null;
+            // The user may already be in Exchange. Do not navigate away and
+            // discard that session when this asynchronous response arrives.
             updateStatus.Text = NativeUpdateResultText(result, operation.Channel);
-            SelectDesktopPage("updates");
         }
         catch (OperationCanceledException) { updateStatus.Text = "Проверка обновления отменена. Можно повторить."; throw; }
         catch (TimeoutException) { updateStatus.Text = "Сервер обновлений не ответил вовремя. Нажмите «Проверить» для повторной попытки."; throw; }
@@ -814,6 +869,7 @@ public sealed partial class MainWindow
         Closed: closed, Quitting: desktopQuitting, Pairing: desktopPairing, Enabled: NativeUpdatePreferences.Load(),
         WindowVisible: AppWindow.IsVisible, MusicBusy: musicBusy, MusicState: musicState,
         ArchiveBusy: desktopArchiveMutationPending != 0, SettingsBusy: !saveSettings.IsEnabled,
+        ExchangeBusy: exchange is { Phase: not "finished" },
         AssistantBusy: assistantRequest is not null, CancellationRequested: token.IsCancellationRequested));
 
     private async Task<bool> FreshAutomaticNativeGuardsAllowAsync(CancellationToken token)
@@ -871,6 +927,8 @@ public sealed partial class MainWindow
                 if (!committed) updateStatus.Text = "Автообновление отложено: состояние изменилось. XASS продолжает работать.";
                 return;
             }
+            if (exchange is { Phase: not "finished" }) throw new OperationCanceledException();
+            cancel.Token.ThrowIfCancellationRequested();
             updateStatus.Text = "Резервная копия проверена. Завершение для установки…";
             nativeUpdateCommitAuthorized = true;
             await QuitDesktopAsync(); prepared = null;

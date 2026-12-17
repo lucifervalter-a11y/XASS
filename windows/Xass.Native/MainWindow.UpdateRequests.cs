@@ -24,6 +24,10 @@ public sealed partial class MainWindow
         "rollback" => "вернуться к предыдущей установке",
         _ => throw new InvalidOperationException("Неизвестный запрос обновления.")
     };
+    private bool CanReviewUpdateHere() =>
+        !closed && !desktopQuitting && AppWindow.IsVisible && desktopPage == "updates"
+        && exchange is not { Phase: not "finished" };
+
     private async Task ReviewRemoteNativeUpdateAsync()
     {
         using var operation = nativeUpdateSelection.TryBegin();
@@ -34,7 +38,7 @@ public sealed partial class MainWindow
             RefreshNativeUpdateControls();
             var response = await DesktopRequestAsync("desktop_update_requests");
             var requests = response.GetProperty("requests");
-            if (requests.GetArrayLength() == 0) return;
+            if (requests.GetArrayLength() == 0 || !CanReviewUpdateHere()) return;
             var request = requests[0]; long id = request.GetProperty("id").GetInt64();
             string choice = request.GetProperty("channel").GetString() ?? "";
             var channel = choice == "selected" ? operation.Channel : NativeReleaseChannel.FromDistribution(choice);
@@ -66,11 +70,13 @@ public sealed partial class MainWindow
             remoteNativeRequestId = 0;
         }
         finally { operation.Dispose(); RefreshNativeUpdateControls(); }
+        if (!CanReviewUpdateHere()) return;
         if (action == "rollback") await RollbackNativeUpdateAsync();
         else if (action is "check" or "install")
         {
             await CheckNativeUpdateAsync();
-            if (action == "install" && availableNativeUpdate is not null) await InstallNativeUpdateAsync();
+            if (action == "install" && availableNativeUpdate is not null && CanReviewUpdateHere())
+                await InstallNativeUpdateAsync();
         }
     }
     private async Task RollbackNativeUpdateAsync()
@@ -86,10 +92,13 @@ public sealed partial class MainWindow
             var response = await DesktopRequestAsync("desktop_updates");
             if (!response.TryGetProperty("rollback", out var value) || value.ValueKind == JsonValueKind.Null)
             { updateStatus.Text = "Нет резервной копии последней успешной установки для ручного возврата. Текущая версия не изменена."; return; }
+            if (!CanReviewUpdateHere()) return;
             var target = NativeRollbackTarget.Parse(value);
             if (!await DesktopConfirmAsync("Вернуться к предыдущей установке?", $"XASS {target.Version} · {NativeReleaseChannel.FromDistribution(target.Distribution).DisplayName}\n{target.Revision}\nБудут проверены все файлы резервной копии и создана новая копия текущей программы. XASS, агент и микрофоны завершатся. Пользовательский профиль, ключи, архив и настройки не откатываются. Старый клиент может не поддерживать новые форматы данных. При неудачном запуске будет восстановлена текущая программа. Автообновление будет отключено, чтобы новая версия не установилась снова. Выбранный канал сохранится; включить автоматические обновления можно вручную.", "Проверить копию и вернуться")) return;
             prepared = await updateCoordinator.PrepareRollbackAsync(target,
                 new Progress<string>(message => updateStatus.Text = message), cancel.Token);
+            if (exchange is { Phase: not "finished" }) throw new OperationCanceledException();
+            cancel.Token.ThrowIfCancellationRequested();
             NativeUpdatePreferences.Save(false); nativeAutomatic.IsChecked = false;
             nativeUpdateCommitAuthorized = true;
             await QuitDesktopAsync(); prepared = null;

@@ -54,10 +54,16 @@ public sealed partial class MainWindow
 
     private void SelectDesktopPage(string tag)
     {
-        if(groups.TryGetValue(tag,out var group))group.IsExpanded=true;
-        var item=destinations.GetValueOrDefault(tag) ??
-            Navigation.MenuItems.OfType<NavigationViewItem>().FirstOrDefault(n=>n.Tag?.ToString()==tag);
-        if(item is not null)Navigation.SelectedItem=item;
+        var item = destinations.GetValueOrDefault(tag) ??
+            Navigation.MenuItems.OfType<NavigationViewItem>().FirstOrDefault(n => n.Tag?.ToString() == tag);
+        if (item is null) return;
+
+        // Only a docked, open pane can reveal the group inline. In compact
+        // mode expanding its parent opens a popup on top of the new page.
+        bool inline = Navigation.DisplayMode == NavigationViewDisplayMode.Expanded && Navigation.IsPaneOpen;
+        if (groups.TryGetValue(tag, out var group)) group.IsExpanded = inline;
+        Navigation.SelectedItem = item;
+        if (!inline && Navigation.IsPaneOpen) Navigation.IsPaneOpen = false;
     }
     private void AnimatePage()
     {

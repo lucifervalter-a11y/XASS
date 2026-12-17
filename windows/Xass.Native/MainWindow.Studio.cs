@@ -100,6 +100,8 @@ public sealed partial class MainWindow
     private Task BeginExchangeAsync(string? code,byte[]? pair=null)
     {
         if (exchange is { Phase: not "finished" }) return Task.CompletedTask;
+        if (closed || desktopQuitting || nativeUpdateCommitAuthorized)
+            throw new InvalidOperationException("XASS завершает работу. Начните обмен после перезапуска.");
         if (!NativeRuntimeMode.AllowBackgroundServices)
             throw new InvalidOperationException("В изолированном режиме обмен недоступен.");
         var link = new ExchangeSession((op, packet) => DesktopHostRequestAsync(new {

@@ -38,6 +38,25 @@ class NativeUpdateChannelSourceTests(unittest.TestCase):
         self.assertLess(source.index('ValidateInstallation(update, document.RootElement)'), source.index('Directory.CreateDirectory(job)'))
         self.assertNotIn('NativeUpdatePreferences.LoadChannel', source)
 
+    def test_check_result_cannot_interrupt_a_new_exchange(self):
+        source = (ROOT / "MainWindow.Desktop.cs").read_text(encoding="utf-8")
+        check = source.split("private async Task CheckNativeUpdateAsync()", 1)[1].split("private async Task InstallNativeUpdateAsync()", 1)[0]
+        self.assertNotIn('SelectDesktopPage("updates")', check.split("await nativeUpdates.CheckForInstallationAsync", 1)[1])
+        self.assertIn('ExchangeBusy: exchange is { Phase: not "finished" }', source)
+
+    def test_install_and_rollback_cannot_terminate_a_new_exchange(self):
+        source = (ROOT / "MainWindow.Desktop.cs").read_text(encoding="utf-8")
+        requests = (ROOT / "MainWindow.UpdateRequests.cs").read_text(encoding="utf-8")
+        self.assertIn('desktopPage == "updates"', requests)
+        self.assertIn('availableNativeUpdate is not null && CanReviewUpdateHere()', requests)
+        for text, marker in ((source, 'prepared = await updateCoordinator.PrepareAsync('),
+                             (requests, 'prepared = await updateCoordinator.PrepareRollbackAsync(')):
+            pending = text.split(marker, 1)[1]
+            guard = pending.index('if (exchange is { Phase: not "finished" })')
+            self.assertLess(guard, pending.rindex('nativeUpdateCommitAuthorized = true;'))
+            self.assertIn('cancel.Token.ThrowIfCancellationRequested();', pending[guard:])
+            self.assertIn('CancelPreparedAsync(prepared)', pending[guard:])
+
     def test_history_loading_cannot_replace_channel_check_result(self):
         source = (ROOT / "MainWindow.Desktop.cs").read_text(encoding="utf-8")
         section = source[source.index('private async Task LoadDesktopUpdatesAsync()'):source.index('private string InstalledNativeRevision()')]

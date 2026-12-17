@@ -34,6 +34,8 @@ for line in lines:
         test=re.search(r"([a-zA-Z0-9_]+Tests)[ .](test[a-zA-Z0-9_]+)",line)
         name=(test[1]+"."+test[2]) if test else ""
         if loc: name+=(" "+loc[1]+":"+loc[2])
+        tab=re.search(r"tab-selection-(home|music|site|tools|weather|other)\b", line)
+        if test and tab: name+=" (tab: "+tab[1]+")"
         if loc and not test:
             # Only compile diagnostics from this public checkout. Assertions
             # and process logs may contain unrelated runtime information.

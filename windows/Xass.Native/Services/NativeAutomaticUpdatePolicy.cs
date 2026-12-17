@@ -5,7 +5,7 @@ namespace Xass.Native.Services;
 
 public sealed record NativeAutomaticGuards(bool Closed, bool Quitting, bool Pairing, bool Enabled,
     bool WindowVisible, bool MusicBusy, string MusicState, bool ArchiveBusy, bool SettingsBusy,
-    bool AssistantBusy, bool CancellationRequested);
+    bool AssistantBusy, bool CancellationRequested, bool ExchangeBusy = false);
 
 public static class NativeAutomaticUpdatePolicy
 {
@@ -13,7 +13,8 @@ public static class NativeAutomaticUpdatePolicy
     public static bool AllowsShutdown(NativeAutomaticGuards state) =>
         !state.Closed && !state.Quitting && !state.Pairing && state.Enabled && !state.WindowVisible
         && !state.MusicBusy && state.MusicState is not ("playing" or "paused" or "loading" or "stopping")
-        && !state.ArchiveBusy && !state.SettingsBusy && !state.AssistantBusy && !state.CancellationRequested;
+        && !state.ArchiveBusy && !state.ExchangeBusy && !state.SettingsBusy && !state.AssistantBusy
+        && !state.CancellationRequested;
 
     // The last synchronous guard and shutdown invocation share one dispatcher
     // continuation. No await permits queued UI work between that check and Quit.

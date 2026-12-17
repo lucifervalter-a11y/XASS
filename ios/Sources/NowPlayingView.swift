@@ -74,12 +74,16 @@ import UIKit
                                 let footprint = PlayerLayout.miniFootprint(height: proxy.size.height, host: hostBottom,
                                                                            tab: tabContentBottom, clearance: clearance)
                                 Color.clear
+                                    .allowsHitTesting(false)
                                     .onAppear { onMiniHeightChange(footprint) }
                                     .onChange(of: footprint) { _, height in onMiniHeightChange(height) }
                             }
                         }
+                        // Move the entire interactive subtree above the tab bar.
+                        // A transparent bottom padding can still become part
+                        // of its hit area during UIKit tab transitions.
                         .contentShape(Rectangle())
-                        .padding(.bottom, clearance)
+                        .offset(y: -clearance)
                         .opacity(miniVisible ? 1 : 0)
                         .allowsHitTesting(miniVisible)
                         .accessibilityHidden(!miniVisible)
@@ -312,6 +316,7 @@ import UIKit
                     GeometryReader { proxy in
                         let frame = proxy.frame(in: .named(PlayerHostSpace.name))
                         Color.clear
+                            .allowsHitTesting(false)
                             .onAppear { onFrameChange(frame) }
                             .onChange(of: frame) { _, value in onFrameChange(value) }
                     }

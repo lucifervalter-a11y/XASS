@@ -197,9 +197,16 @@ final class NativeInterfaceTests: XCTestCase {
         let mini = app.buttons["miniPlayerPlayPause"]
         XCTAssertTrue(mini.waitForExistence(timeout: 4))
         XCTAssertLessThanOrEqual(mini.frame.maxY, tab.frame.minY, "Mini controls must be above the tab")
-        tab.tap()
-        let selected = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in tab.isSelected }, object: tab)
-        XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed, "Tapping \(title) must select that tab")
+        // Use the actual centre of the current native button, not XCTest's
+        // inferred activation point during a floating tab-bar animation.
+        XCTAssertTrue(tab.isEnabled && !tab.frame.isEmpty)
+        let code = ["Главная":"home", "Музыка":"music", "Сайт":"site", "Инструменты":"tools", "Погода":"weather"][title] ?? "other"
+        tab.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        // Resolve the button again: the system may replace its accessibility
+        // node when the selected item changes. Still require one tap, the
+        // selected trait AND the destination's real content at the call site.
+        let current = app.tabBars.buttons[title]
+        XCTAssertTrue(current.wait(for: \.isSelected, toEqual: true, timeout: 10), "tab-selection-\(code)")
         XCTAssertFalse(app.buttons["nativePlayerToggle"].exists, "Tab navigation must not open the player sheet")
     }
 

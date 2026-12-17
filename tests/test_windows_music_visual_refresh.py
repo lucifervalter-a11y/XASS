@@ -7,6 +7,14 @@ MUSIC = (ROOT / "windows" / "Xass.Native" / "MainWindow.DesktopMusic.cs").read_t
 
 
 class WindowsMusicVisualRefreshTests(unittest.TestCase):
+    def test_shortcuts_do_not_open_a_flyout_over_the_destination(self):
+        navigation = (ROOT / "windows" / "Xass.Native" / "MainWindow.Navigation.cs").read_text(encoding="utf-8")
+        shortcut = navigation.split("private void SelectDesktopPage", 1)[1].split("private void AnimatePage", 1)[0]
+        self.assertIn("NavigationViewDisplayMode.Expanded", shortcut)
+        self.assertIn("group.IsExpanded = inline", shortcut)
+        self.assertIn("Navigation.SelectedItem", shortcut)
+        self.assertIn("Navigation.IsPaneOpen = false", shortcut)
+
     def test_library_has_clear_source_controls_and_preserves_cover_tint(self):
         for marker in ('Text = "Музыка"', 'Text = "Медиатека"', 'Content = "Мои файлы"',
                        'Content = "Сервер"', 'Header="Очередь"', 'Header="История"', 'Header="Текст"',
