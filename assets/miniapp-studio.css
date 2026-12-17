@@ -399,12 +399,18 @@ body.xm-player-open #tabs {visibility:hidden!important}
   color:#ffffffe0;min-height:42px;padding:6px 12px;font-size:14px;gap:8px}
 #app #xassMusic .xm-device svg {width:18px;height:18px}
 #app #xassMusic .xm-volume {margin:6px 0 14px;gap:13px;color:#ffffffad}
+#app #xassMusic #xmSystemVolume {font-size:13px;color:#ffffffbb;text-align:center;padding:11px 0 17px}
 #app #xassMusic .xm-progress input,#app #xassMusic .xm-volume input {
-  height:36px;min-width:0;margin:0;padding:0;cursor:pointer;touch-action:pan-y;
+  height:38px;min-width:0;margin:0;padding:0;cursor:pointer;touch-action:pan-y;
+  appearance:none;-webkit-appearance:none;border:0;border-radius:12px;box-shadow:none;
   background:linear-gradient(to right,#ffffffea var(--xm-range,0%),#ffffff3e var(--xm-range,0%)) 0 50% / 100% 5px no-repeat!important}
 #app #xassMusic .xm-progress>div {margin:-5px 0 0;color:#ffffffaf}
-#app #xassMusic .xm-player input[type=range]::-webkit-slider-thumb {width:12px;height:12px;background:white;border-radius:50%;border:0}
-#app #xassMusic .xm-player input[type=range]::-moz-range-thumb {width:12px;height:12px;background:white;border-radius:50%;border:0}
+#app #xassMusic .xm-player input[type=range]::-webkit-slider-thumb {
+  appearance:none;-webkit-appearance:none;width:14px;height:14px;background:white!important;
+  border-radius:50%;border:0;box-shadow:0 1px 5px #0004}
+#app #xassMusic .xm-player input[type=range]::-moz-range-thumb {
+  width:14px;height:14px;background:white;border-radius:50%;border:0;box-shadow:0 1px 5px #0004}
+#app #xassMusic .xm-player input[type=range]:focus-visible {outline:2px solid #fff9;outline-offset:1px}
 #app #xassMusic #xmMainPlay {background:transparent!important;box-shadow:none!important;color:#fff!important}
 #app #xassMusic #xmMainPlay svg {height:40px;width:40px}
 #app #xassMusic .xm-transport {margin-bottom:4px}
@@ -429,11 +435,13 @@ body.xm-player-open #tabs {visibility:hidden!important}
 .xm-lyric-scroll::-webkit-scrollbar {display:none}
 #app #xassMusic .xm-lyric-scroll button {
   display:block;text-align:left;width:100%;margin:0;padding:11px 6px 11px 2px;white-space:pre-line;
+  appearance:none;-webkit-appearance:none;border:0;border-radius:10px;box-shadow:none;overflow-wrap:anywhere;
   background:none;color:#ffffff75;font-weight:690;cursor:pointer;line-height:1.24;font-size:clamp(24px,6.6vw,32px);
   letter-spacing:-.036em;transform:scale(.94);transform-origin:left center;filter:blur(.75px);
   transition:transform .4s cubic-bezier(.16,.76,.35,1),filter .32s ease,color .25s ease
 }
-#app #xassMusic .xm-lyric-scroll button:is(:hover,:focus-visible) {filter:none;color:#ffffffca}
+#app #xassMusic .xm-lyric-scroll button:focus-visible {filter:none;color:#ffffffca;outline:2px solid #fff9;outline-offset:-2px}
+@media (hover:hover) {#app #xassMusic .xm-lyric-scroll button:hover {filter:none;color:#ffffffca}}
 #app #xassMusic .xm-lyric-scroll button[aria-current=true] {transform:scale(1);color:white;filter:none}
 .xm-lyric-scroll span {display:none;margin-top:6px;font-size:.66em;font-weight:560;letter-spacing:-.02em;color:inherit;opacity:.78}
 .show-translation .xm-translation,.show-pronunciation .xm-pronunciation {display:block}
@@ -451,4 +459,25 @@ body.xm-player-open #tabs {visibility:hidden!important}
   #app #xassMusic .xm-mini {bottom:20px;left:calc((100% + var(--st-side)) / 2);
     width:min(calc(100% - var(--st-side) - 74px),900px)}
   #app #xassMusic .xm-player {margin-block:28px;max-width:510px;border-radius:30px}
+}
+/* Compact Telegram sheets: keep playback and volume in reach before extras. */
+@media(max-height:710px) {
+  #app #xassMusic .xm-player-head {margin-bottom:5px}
+  #app #xassMusic .xm-player:not(.xm-reading) .xm-art-wrap {margin-bottom:0}
+  #app #xassMusic .xm-player:not(.xm-reading) .xm-art {
+    max-width:min(100%,clamp(112px,calc(100dvh - 398px - env(safe-area-inset-top) - env(safe-area-inset-bottom)),35dvh));
+    margin-bottom:13px;
+  }
+  #app #xassMusic .xm-reading .xm-track-heading {margin-bottom:6px;min-height:48px}
+  #app #xassMusic .xm-player.xm-reading .xm-art-wrap {width:48px;margin:0 10px 6px 0}
+  #app #xassMusic .xm-reading .xm-art {width:48px;height:48px}
+  #app #xassMusic .xm-track-heading {margin-bottom:6px}
+  #app #xassMusic .xm-lyric-scroll {
+    height:clamp(118px,calc(100dvh - 438px - env(safe-area-inset-top) - env(safe-area-inset-bottom)),34dvh);
+    padding-block:16px 30px;
+  }
+  #app #xassMusic .xm-lyric-scroll button {padding-block:8px;font-size:clamp(21px,6.2vw,27px)}
+  #app #xassMusic .xm-player-status {margin-top:0}
+  #app #xassMusic .xm-transport {margin-block:0}
+  #app #xassMusic .xm-volume {margin-block:0 8px}
 }

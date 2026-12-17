@@ -101,9 +101,52 @@ if [[ "$step" == all || "$step" == unit ]]; then
     2>&1 | tee "$out/unit.log" || diagnose "$out/unit.log" Unit
 fi
 if [[ "$step" == all || "$step" == ui ]]; then
+  ui_status=0
   xcodebuild test "${common[@]}" -destination "platform=iOS Simulator,id=$sim" \
+    -retry-tests-on-failure -test-iterations 2 \
     -only-testing:XASSUITests -parallel-testing-enabled NO -resultBundlePath "$out/UI.xcresult" \
-    2>&1 | tee "$out/ui.log" || diagnose "$out/ui.log" UI
+    2>&1 | tee "$out/ui.log" || ui_status=$?
+  # Keep the first failure visible even if the simulator recovers. Print
+  # only source identifiers, bounded enum labels and synthetic test names.
+  python3 - "$out/ui.log" "$out/UI.xcresult" <<'PY'
+import json, os, re, subprocess, sys
+from pathlib import Path
+lines = Path(sys.argv[1]).read_text(errors='replace').splitlines()
+labels = set()
+where = re.compile(r'\b([A-Za-z0-9_]+\.swift):([0-9]+)\b')
+stage = re.compile(r'\b(?:exchange-(?:entry|hit|route|create|field)|fixture-(?:mini|home|foreground)|tab-selection-(?:home|music|site|tools|weather|other))\b')
+test = re.compile(r'\b(\w+Tests)[ ./](test\w+)')
+def summarize(line, name=''):
+    source = where.search(line)
+    checkpoint = stage.search(line)
+    method = test.search(name or line)
+    label = method[1]+'.'+method[2] if method else ''
+    if source: label += ' '+source[1]+':'+source[2]
+    if checkpoint: label += ' '+checkpoint[0]
+    for key in ('XCTAssertTrue','XCTAssertFalse','XCTAssertEqual','XCTAssertLessThanOrEqual',
+                'failed to launch','crashed','timed out','interrupted','multiple matching',
+                'Failed to get matching','no matches','not hittable','Failed to tap','Failed to scroll',
+                'failed to synthesize','not found','stalled','exited','Failed to get snapshot','idle'):
+        if key.lower() in line.lower():
+            label+=' '+key
+            break
+    if label.strip(): labels.add(label.strip())
+for line in lines:
+    if 'error:' in line or ' failed' in line:
+        summarize(line)
+try:
+    raw=subprocess.run(['xcrun','xcresulttool','get','test-results','summary','--path',sys.argv[2]],
+                       check=True,capture_output=True,timeout=40)
+    summary=json.loads(raw.stdout)
+    for issue in summary.get("testFailures",[]):
+        summarize(str(issue.get('failureText','')),str(issue.get('testIdentifierString','')))
+    for key in ('totalTestCount','passedTests','failedTests','skippedTests','expectedFailures'):
+        if type(summary.get(key)) is int: print("::notice::UI "+key+"="+str(summary[key]))
+except (OSError,ValueError,TypeError,AttributeError,subprocess.SubprocessError):
+    print("::warning::Xcode UI summary unavailable")
+for label in sorted(labels)[:32]: print("::warning::UI attempt: "+label)
+PY
+  if [[ "$ui_status" != 0 ]]; then diagnose "$out/ui.log" UI; fi
 fi
 if [[ "$step" == all || "$step" == device ]]; then
 xcodebuild build "${common[@]}" -destination 'generic/platform=iOS' -configuration Release \

@@ -26,8 +26,13 @@
     }
     return lo > 0 && seconds < lines[lo-1].end ? lo - 1 : -1;
   }
+  function showGap(lines, seconds, phase, index) {
+    // Don't leave a breathing indicator behind at the end of the last verse.
+    return phase === 'playing' && index === -1 && Number.isFinite(seconds) &&
+      seconds >= 0 && seconds < lines[lines.length - 1]?.start;
+  }
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { parseLyrics, currentLine };
+    module.exports = { parseLyrics, currentLine, showGap };
     return;
   }
   const X = root.XASS;
@@ -40,7 +45,7 @@
   const backup = '/assets/music-note.svg';
   const covers = new Map(), pending = new Map(), queue = new Map();
   let playing = 0, generation = 0, lines = [], active, open = false, expanded = false;
-  let suspend = 0, refresh = 0, retries = 0, lookup;
+  let suspend = 0, resumeFollow, refresh = 0, retries = 0, lookup;
   const action = (label, fn) => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -70,8 +75,16 @@
   scroll.tabIndex = 0;
   lyrics.append(scroll, tools);
   player.querySelector('.xm-track-heading').after(lyrics);
-  for (const event of ['pointerdown', 'wheel', 'touchstart']) {
-    scroll.addEventListener(event, () => { suspend = Date.now() + 4200; }, { passive: true });
+  function browse() {
+    suspend = Date.now() + 4200;
+    clearTimeout(resumeFollow);
+    resumeFollow = setTimeout(() => {
+      suspend = 0;
+      if (open && expanded) follow(active);
+    }, 4200);
+  }
+  for (const event of ['pointerdown', 'wheel', 'touchstart', 'touchmove']) {
+    scroll.addEventListener(event, browse, { passive: true });
   }
   function option(button, name) {
     button.setAttribute('aria-pressed', String(lyrics.classList.toggle('show-' + name)));
@@ -86,17 +99,18 @@
   function progress(seconds) {
     if (!open || !lines.length || !expanded) return;
     const next = currentLine(lines, seconds);
+    pauses.hidden = !showGap(lines, seconds, state.state, next);
     if (next === active) return;
     const old = scroll.children[active];
     if (old) old.removeAttribute('aria-current');
     active = next;
-    pauses.hidden = next !== -1;
     if (next < 0) return;
     scroll.children[next]?.setAttribute('aria-current', 'true');
     follow(next);
   }
 
   function reset(text) {
+    clearTimeout(resumeFollow);
     lines = []; active = undefined; suspend = 0;
     scroll.textContent = text;
     scroll.scrollTop = 0;
@@ -122,6 +136,7 @@
         const fragment = document.createDocumentFragment();
         for (const row of lines) {
           const button = action(row.text, () => {
+            clearTimeout(resumeFollow);
             suspend = 0;
             X.music.seek(row.start).then(() => follow(active)).catch(e => X.toast(e.message));
           });

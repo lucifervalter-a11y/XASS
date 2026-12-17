@@ -463,16 +463,16 @@ test('inline and external application scripts are syntactically valid', () => {
 test('shell cache includes the security-updated control client and current music assets', async () => {
   const h = workerHarness();
   await h.install();
-  assert.deepEqual(await h.caches.keys(), ['xass-shell-v22-inbox-4']);
+  assert.deepEqual(await h.caches.keys(), ['xass-shell-v22-music-5']);
   const studio = ['archive.css','archive.js','studio.css','studio.js','inbox.css','inbox.js','pair.js','xaips.js','channel.js','transfer.js','link.js','screen.js','models.js','presentation.js'];
   for (const asset of studio) {
-    const version=asset.startsWith('inbox.')?'0225':asset==='presentation.js'?'0224':/^(pair|studio|channel|link|xaips)\./.test(asset)?'0223':asset.startsWith('archive.')?'0221':'0220';
+    const version=asset.startsWith('inbox.')?'0225':['presentation.js','studio.css'].includes(asset)?'0226':/^(pair|studio|channel|link|xaips)\./.test(asset)?'0223':asset.startsWith('archive.')?'0221':'0220';
     const url = '/assets/miniapp-' + asset + '?v=' + version;
     assert(pageSource.includes('"' + url + '"'), 'studio asset not linked: ' + asset);
     assert.equal(await (await h.caches.match(url)).text(), 'cached:' + url);
   }
   for (const extension of ['css', 'js']) {
-    const music = `/assets/miniapp-music.${extension}?v=${extension === 'js' ? '0224' : '0170'}`;
+    const music = `/assets/miniapp-music.${extension}?v=${extension === 'js' ? '0226' : '0170'}`;
     assert(pageSource.includes('"' + music + '"'), 'page must request the new music release');
     assert.equal(await (await h.caches.match(music)).text(), 'cached:' + music);
     const old = `/assets/miniapp-music.${extension}?v=0160`;

@@ -2,6 +2,10 @@ name: Validate Windows release and beta installers
 
 on:
   workflow_call:
+    inputs:
+      release_bundle:
+        type: boolean
+        default: false
   push:
     branches:
       - codex/xass-update-channels
@@ -32,7 +36,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: xass-native-channels-${{ github.ref }}
+  group: xass-native-channels-${{ github.ref }}-${{ inputs.release_bundle && 'bundle' || 'checks' }}
   cancel-in-progress: false
 
 env:
@@ -42,6 +46,7 @@ env:
 jobs:
   regressions:
     if: >-
+      (github.event.head_commit.message != 'Verify and publish XASS 0.22.0 beta 1 for five platforms' || inputs.release_bundle == true) &&
       github.repository == 'lucifervalter-a11y/XASS' &&
       (startsWith(github.ref, 'refs/heads/codex/') ||
       (github.ref == 'refs/heads/preview/xass-0.22.0' && github.event.repository.private == false))

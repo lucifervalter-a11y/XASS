@@ -16,7 +16,7 @@
 <link rel="stylesheet" href="/assets/miniapp-music.css?v=0170">
 <link rel="stylesheet" href="/assets/miniapp-hermes.css?v=0171">
 <link rel="stylesheet" href="/assets/miniapp-themes.css?v=0170">
-<link rel="stylesheet" href="/assets/miniapp-studio.css?v=0223">
+<link rel="stylesheet" href="/assets/miniapp-studio.css?v=0226">
 <link rel="stylesheet" href="/assets/miniapp-inbox.css?v=0225">
 <link rel="stylesheet" href="/assets/miniapp-archive.css?v=0221">
 <script>
@@ -1011,8 +1011,8 @@ demo||initData?loadBoot():initPwa();
 </script>
 <script src="/assets/xass-e2e.js?v=0140"></script>
 <script src="/assets/miniapp-control-center.js?v=0226"></script>
-<script src="/assets/miniapp-music.js?v=0224"></script>
-<script src="/assets/miniapp-presentation.js?v=0224"></script>
+<script src="/assets/miniapp-music.js?v=0226"></script>
+<script src="/assets/miniapp-presentation.js?v=0226"></script>
 <script src="/assets/miniapp-hermes.js?v=0171"></script>
 <script src="/assets/miniapp-server-migration.js?v=0140"></script>
 <script src="/assets/miniapp-device-key.js?v=0140"></script>

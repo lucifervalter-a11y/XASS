@@ -1,6 +1,10 @@
 name: XASS 0.22 Apple preview
 on:
   workflow_call:
+    inputs:
+      release_bundle:
+        type: boolean
+        default: false
   push:
     branches: ['preview/xass-0.22.0']
     paths:
@@ -12,11 +16,11 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: xass-apple-022-preview
+  group: xass-apple-022-preview-${{ inputs.release_bundle && 'bundle' || 'checks' }}
   cancel-in-progress: true
 jobs:
   preview:
-    if: github.repository == 'lucifervalter-a11y/XASS' && github.event.repository.private == false
+    if: github.repository == 'lucifervalter-a11y/XASS' && github.event.repository.private == false && (github.event.head_commit.message != 'Verify and publish XASS 0.22.0 beta 1 for five platforms' || inputs.release_bundle == true)
     runs-on: macos-26-intel
     timeout-minutes: 112
     steps:

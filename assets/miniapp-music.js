@@ -50,7 +50,8 @@
     <div id="xmPlayerStatus" class="xm-player-status" role="status"></div>
     <div class="xm-transport">${button('shuffle','Перемешивание','shuffle','id="xmShuffle"')}${button('prev','Предыдущий трек','prev')}${button('toggle','Воспроизвести','play','id="xmMainPlay"')}${button('next','Следующий трек','next')}${button('repeat','Повтор выключен','repeat','id="xmRepeat"')}</div>
     <button class="xm-device" data-xm="devices">${icon('volume')}<span id="xmDeviceName"></span>${icon('chevron')}</button>
-    <label class="xm-volume">${icon('volume')}<input id="xmVolume" type="range" min="0" max="100" step="1" value="70" aria-label="Громкость">${icon('speaker')}</label>
+    <label class="xm-volume" id="xmVolumeControl">${icon('volume')}<input id="xmVolume" type="range" min="0" max="100" step="1" value="70" aria-label="Громкость">${icon('speaker')}</label>
+    <p id="xmSystemVolume" hidden>Громкость меняется кнопками устройства</p>
     <div class="xm-sharing"><label><input id="xmShareSite" type="checkbox" role="switch" aria-label="Публиковать музыку на сайте"><span class="xm-switch"></span><span id="xmShareSiteText" aria-live="polite">На сайте</span></label><button type="button" class="xm-text" data-xm="rate" id="xmRateBtn" aria-label="Скорость воспроизведения" title="Скорость воспроизведения">1x</button><button class="xm-text" data-xm="discord-help">Звук в Discord</button></div>
     <button class="xm-download" data-xm="download-current">${icon('download')}<span id="xmDownloadLabel">Скачать трек</span></button>
   </section></div>
@@ -103,41 +104,87 @@
     const input=$('xmShareSite');input.checked=s.shareSite;input.disabled=s.shareSaving||s.transitioning;input.setAttribute('aria-busy',String(s.shareSaving));
     $('xmShareSiteText').textContent=s.shareSaving?'Сохраняю…':'На сайте';
   }
+  // Probe this element before assigning a source. Some WebViews expose
+  // volume but ignore writes; don't offer a slider that cannot change sound.
+  function acceptsElementVolume(){
+    try{
+      const before=audio.volume;
+      if(typeof before!=='number')return false;
+      const probe=before>0.5?0.25:0.75;
+      audio.volume=probe;
+      const changed=Math.abs(audio.volume-probe)<0.001;
+      audio.volume=before;
+      return changed;
+    }catch{return false;}
+  }
+  const browserVolume=acceptsElementVolume();
+  const canAdjust=()=>s.device!=='local'||native()||browserVolume;
+  function setLocalLevel(value){
+    s.volume=Math.min(100,Math.max(0,value));
+    if(native())nativeSend('volume',{volume:s.volume});
+    else if(browserVolume)audio.volume=s.volume/100;
+    renderProgress();
+  }
   function renderPlayer(){
     renderSharing();
     const t=s.current;root.classList.toggle('xm-has-track',!!t);if(!t){$('xmMini').hidden=true;return;}
     const playing=s.state==='playing';
     $('xmMini').hidden=false;$('xmMiniTitle').textContent=t.title;$('xmMiniDevice').textContent=deviceName();
     $('xmPlayerTitle').textContent=t.title;$('xmPlayerArtist').textContent=t.artist||'Неизвестный исполнитель';
-    for(const id of ['xmMainPlay','xmMiniPlay']){const b=$(id);b.innerHTML=icon(playing?'pause':'play',!playing);b.setAttribute('aria-label',playing?'Приостановить':'Воспроизвести');}
+    for(const id of ['xmMainPlay','xmMiniPlay']){const b=$(id);b.innerHTML=icon(playing?'pause':'play',!playing);b.title=playing?'Приостановить':'Воспроизвести';b.setAttribute('aria-label',b.title);}
     $('xmPlayerFavorite').innerHTML=icon('heart',!!t.favorite);$('xmPlayerFavorite').classList.toggle('xm-active',!!t.favorite);$('xmPlayerFavorite').setAttribute('aria-pressed',String(!!t.favorite));
     $('xmDeviceName').textContent=deviceName()+(s.device!=='local'&&s.output!=='default'?' · '+(s.outputs.find(o=>o.id===s.output)?.name||'Выбранный выход'):'');
     $('xmShuffle').classList.toggle('xm-active',s.shuffle);$('xmShuffle').setAttribute('aria-pressed',String(s.shuffle));
     $('xmRepeat').classList.toggle('xm-active',s.repeat!=='off');$('xmRepeat').setAttribute('aria-label','Повтор: '+({off:'выключен',all:'вся очередь',one:'один трек'}[s.repeat]));$('xmRepeat').dataset.repeat=s.repeat;
-    $('xmVolume').value=s.volume;$('xmDownloadLabel').textContent=s.downloads.has(t.id)?'Сохранено в приложении':'Скачать трек';
+    $('xmVolumeControl').hidden=!canAdjust();
+    $('xmSystemVolume').hidden=canAdjust();
+    $('xmDownloadLabel').textContent=s.downloads.has(t.id)?'Сохранено в приложении':'Скачать трек';
     $('xmPlayerStatus').textContent=s.error||({loading:'Загрузка трека…',paused:'На паузе',ended:'Трек завершён',stopped:'Воспроизведение остановлено'}[s.state]||'');
     X.presentation?.player(t);
     renderProgress();
   }
+  // While the thumb is under a finger, system and PC clocks keep advancing.
+  // Show the preview in both labels, but do not publish or seek until release.
+  let scrub=null, seekSeq=0, pendingSeek=null, volumeDrag=null, volumeSeq=0, pendingVolume=null;
+  function playbackContext(){
+    return {generation:s.playGeneration,device:s.device,id:s.current?.id};
+  }
+  function samePlayback(c){
+    return c && s.enabled && c.generation===s.playGeneration &&
+      c.device===s.device && c.id===s.current?.id;
+  }
   function renderProgress(){
     const duration=Math.max(0,finite(s.duration||s.current?.duration));
-    const posSec=seconds(s.position), durSec=seconds(duration);
-    const scrubbing=$('xmSeek').dataset.scrubbing==='yes';
-    if(!scrubbing)$('xmPosition').textContent=posSec;
-    $('xmDuration').textContent='−'+seconds(Math.max(0,duration-s.position));
-    if(!scrubbing){$('xmSeek').max=Math.max(duration,1);$('xmSeek').value=Math.min(s.position,duration);}
-    $('xmSeek').setAttribute('aria-valuetext',`${posSec} из ${durSec}`);
-    if(!scrubbing)$('xmSeek').style.setProperty('--xm-range',`${duration?Math.min(100,s.position/duration*100):0}%`);
-    $('xmVolume').setAttribute('aria-valuetext',`${Math.round(s.volume)}%`);
-    $('xmVolume').style.setProperty('--xm-range',s.volume+'%');
+    const bar=$('xmSeek'),volume=$('xmVolume');
+    const preview=samePlayback(scrub)?scrub:samePlayback(pendingSeek)?pendingSeek:null;
+    const time=preview?preview.position:s.position;
+    const displayed=duration?Math.min(time,duration):time;
+    const posSec=seconds(displayed),durSec=seconds(duration);
+    $('xmPosition').textContent=posSec;
+    $('xmDuration').textContent='−'+seconds(Math.max(0,duration-displayed));
+    if(!samePlayback(scrub)){bar.max=Math.max(duration,1);bar.value=displayed;}
+    bar.setAttribute('aria-valuetext',posSec+' из '+durSec);
+    bar.style.setProperty('--xm-range',(duration?displayed/duration*100:0)+'%');
+    const level=samePlayback(volumeDrag)?volumeDrag.value:samePlayback(pendingVolume)?pendingVolume.value:s.volume;
+    if(!samePlayback(volumeDrag))volume.value=level;
+    volume.setAttribute('aria-valuetext',Math.round(level)+'%');
+    volume.style.setProperty('--xm-range',level+'%');
     X.presentation?.progress(s.position);
   }
   function playerOpen(open){
     s.playerOpen=open;$('xmPlayer').hidden=!open;document.body.classList.toggle('xm-player-open',open);
     X.presentation?.expanded(open);
-    if(open){renderPlayer();initVisualizer();if(audioCtx?.state==='suspended')audioCtx.resume();renderVisualizer();root.querySelector('.xm-player').focus();}else root.querySelector('[data-xm="expand"]')?.focus();
+    if(open){
+      renderPlayer();
+      // The Studio theme doesn't display the spectrum. Do not start a
+      // second audio pipeline or an invisible animation loop here.
+      if($('xmVisualizer')?.getClientRects?.().length){
+        initVisualizer();if(audioCtx?.state==='suspended')audioCtx.resume();renderVisualizer();
+      }
+      root.querySelector('.xm-player').focus();
+    }else root.querySelector('[data-xm="expand"]')?.focus();
   }
-  
+
   let audioCtx=null,analyser=null,audioSrcNode=null,animFrameId=null;
   function initVisualizer(){
     if(audioCtx||native()||s.device!=='local')return;
@@ -179,6 +226,7 @@
   }
   function fadeOutAndPause(durationMs=1200){
     if(audio.paused)return Promise.resolve();
+    if(!browserVolume){audio.pause();return Promise.resolve();}
     const startVol=audio.volume,steps=12,interval=durationMs/steps;
     return new Promise(resolve=>{
       let step=0;
@@ -363,7 +411,9 @@
   function applyPc(data){
     if(data.track_id&&s.current?.id!==data.track_id){const t=s.tracks.find(t=>t.id===data.track_id);if(t)s.current=t;}
     s.state=['playing','paused','loading','stopped','ended','error'].includes(data.state)?data.state:'stopped';
-    s.position=finite(data.position_sec);s.duration=finite(data.duration_sec)||s.current?.duration||0;s.volume=data.volume===undefined?s.volume:finite(data.volume);s.error=data.error||'';
+    s.position=finite(data.position_sec);s.duration=finite(data.duration_sec)||s.current?.duration||0;
+    if(data.volume!==undefined)s.volume=Math.max(0,Math.min(100,finite(data.volume)));
+    s.error=data.error||'';
     renderPlayer();
   }
   function startBrowserAudio(){
@@ -438,7 +488,7 @@
         if(generation!==s.playGeneration)return;
         const url=cached?'':mediaUrl(ticket.path);
         if(native())nativeSend('play',{url,title:t.title,artist:t.artist||'',trackId:t.id,position:s.position,volume:s.volume,artwork:new URL(ART,location.origin).href,session:nativeSession(),queue:nativeQueue(),repeat:s.repeat});
-        else {audio.src=url;audio.volume=s.volume/100;audio.playbackRate=s.playbackRate||1.0;audio.currentTime=s.position;if(audioCtx?.state==='suspended')audioCtx.resume();await startBrowserAudio();}
+        else {audio.src=url;if(browserVolume)audio.volume=s.volume/100;audio.playbackRate=s.playbackRate||1.0;audio.currentTime=s.position;if(audioCtx?.state==='suspended')audioCtx.resume();await startBrowserAudio();}
       }
       if(generation===s.playGeneration)setMediaSession();
     }catch(error){if(generation!==s.playGeneration)return;s.state='error';s.error=error.name==='NotAllowedError'?'Браузер ждёт нажатия. Нажмите «Воспроизвести» ещё раз.':error.name==='NotSupportedError'?'Этот браузер не поддерживает аудиоформат. Попробуйте MP3 или WAV':error.message;renderPlayer();await publish(false,{allowTransition:true});throw new Error(s.error);}
@@ -480,9 +530,42 @@
     return play(s.tracks.find(t=>t.id===ids[index]),{keepQueue:true,takeover:!automatic});
   }
   async function seek(position){
-    const value=Math.max(0,Math.min(finite(position),s.duration||s.current?.duration||0));
-    if(s.device!=='local')applyPc(await control('seek',{position_sec:value}));else if(native())nativeSend('seek',{position:value});else audio.currentTime=value;
-    s.position=value;renderProgress();publish();
+    if(!s.current || !s.enabled || s.transitioning)return;
+    const value=Math.max(0,Math.min(finite(position),s.duration||s.current.duration||0));
+    const op={...playbackContext(),position:value,ticket:++seekSeq};
+    if(s.device!=='local'){
+      pendingSeek=op;
+      renderProgress();
+      try{
+        const result=await control('seek',{position_sec:value});
+        if(op.ticket!==seekSeq || !samePlayback(op) || result.track_id && result.track_id!==op.id)return;
+        if(result.state)applyPc(result);
+        s.position=Number.isFinite(result.position_sec)?result.position_sec:value;
+      }catch(error){
+        if(op.ticket===seekSeq && samePlayback(op))throw error;
+      }finally{
+        if(pendingSeek===op){pendingSeek=null;renderProgress();}
+      }
+      return;
+    }
+    if(native())nativeSend('seek',{position:value});else audio.currentTime=value;
+    if(s.state==='ended' && value<(s.duration||s.current.duration)){
+      s.state='paused';s.error='';
+    }
+    s.position=value;renderPlayer();publish();
+  }
+  async function sendPcVolume(value){
+    const op={...playbackContext(),ticket:++volumeSeq,value};
+    pendingVolume=op;renderProgress();
+    try{
+      const data=await control('volume',{volume:value});
+      if(op.ticket===volumeSeq && samePlayback(op))
+        s.volume=Number.isFinite(data.volume)?Math.max(0,Math.min(100,data.volume)):value;
+    }catch(error){
+      if(op.ticket===volumeSeq && samePlayback(op))notice(error);
+    }finally{
+      if(pendingVolume===op){pendingVolume=null;renderProgress();}
+    }
   }
   function setMediaSession(){
     if(native()||!('mediaSession' in navigator)||!s.current)return;
@@ -605,20 +688,32 @@
   $('xmSearch').addEventListener('input',()=>{s.query=$('xmSearch').value;s.limit=50;renderLibrary();});
   $('xmFile').addEventListener('change',async()=>{const files=[...$('xmFile').files];$('xmFile').value='';for(const file of files){if(s.upload)break;try{await upload(file);}catch(e){notice(e);break;}}});
   $('xmSeek').addEventListener('input',()=>{
-    const bar=$('xmSeek');
-    bar.dataset.scrubbing='yes';
-    $('xmPosition').textContent=seconds(bar.value);
-    bar.style.setProperty('--xm-range', (Number(bar.value)/Math.max(1,Number(bar.max))*100)+'%');
+    if(!scrub)scrub=playbackContext();
+    scrub.position=finite($('xmSeek').value);renderProgress();
   });
   $('xmSeek').addEventListener('change',()=>{
-    const bar=$('xmSeek'); delete bar.dataset.scrubbing;
-    seek(bar.value).catch(notice);
+    const drag=scrub;scrub=null;
+    if(drag && !samePlayback(drag)){renderProgress();return;}
+    seek(drag?.position??$('xmSeek').value).catch(error=>{renderProgress();notice(error);});
   });
   for (const type of ['pointercancel','blur']) $('xmSeek').addEventListener(type,()=>{
-    delete $('xmSeek').dataset.scrubbing;renderProgress();
+    scrub=null;renderProgress();
   });
-  $('xmVolume').addEventListener('input',()=>{s.volume=Number($('xmVolume').value);if(s.device==='local'){if(native())nativeSend('volume',{volume:s.volume});else audio.volume=s.volume/100;}renderProgress();});
-  $('xmVolume').addEventListener('change',()=>{if(s.device!=='local')control('volume',{volume:s.volume}).catch(notice);});
+  $('xmVolume').addEventListener('input',()=>{
+    const level=Number($('xmVolume').value);
+    if(!volumeDrag)volumeDrag=playbackContext();
+    volumeDrag.value=level;
+    if(samePlayback(volumeDrag) && s.device==='local' && canAdjust())setLocalLevel(level);
+    else renderProgress();
+  });
+  $('xmVolume').addEventListener('change',()=>{
+    const drag=volumeDrag;volumeDrag=null;
+    if(drag && samePlayback(drag) && s.device!=='local')sendPcVolume(drag.value);
+    else renderProgress();
+  });
+  for(const type of ['pointercancel','blur'])$('xmVolume').addEventListener(type,()=>{
+    volumeDrag=null;renderProgress();
+  });
   root.addEventListener('change',event=>{if(event.target.id==='xmOutput'){s.output=event.target.value;renderPlayer();if(s.current)play(s.current,{keepQueue:true,position:s.position}).catch(notice);}});
   $('xmShareSite').addEventListener('change',changeSiteSharing);
   audio.addEventListener('loadedmetadata',()=>{if(s.device!=='local'||native())return;s.duration=finite(audio.duration);renderProgress();});
@@ -645,31 +740,51 @@
       else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}
       return;
     }
-    if(isEditing)return;
+    if(isEditing || e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented || e.isComposing)return;
+    const target=document.activeElement;
+    if(target?.closest?.('button,a,[role=button],.xm-lyric-scroll'))return;
+    if(!s.playerOpen && !document.getElementById('view-music')?.classList.contains('on'))return;
     if(e.code==='Space'){e.preventDefault();toggle().catch(notice);return;}
+    if(!s.current)return;
     if(e.key==='ArrowRight'){e.preventDefault();if(e.shiftKey)step(1).catch(notice);else seek(Math.min(s.duration||0,s.position+5)).catch(notice);return;}
     if(e.key==='ArrowLeft'){e.preventDefault();if(e.shiftKey)step(-1).catch(notice);else seek(Math.max(0,s.position-5)).catch(notice);return;}
-    if(e.key==='ArrowUp'){e.preventDefault();s.volume=Math.min(100,Math.round(s.volume+5));$('xmVolume').value=s.volume;renderProgress();if(s.device==='local'){if(native())nativeSend('volume',{volume:s.volume});else audio.volume=s.volume/100;}else control('volume',{volume:s.volume}).catch(notice);return;}
-    if(e.key==='ArrowDown'){e.preventDefault();s.volume=Math.max(0,Math.round(s.volume-5));$('xmVolume').value=s.volume;renderProgress();if(s.device==='local'){if(native())nativeSend('volume',{volume:s.volume});else audio.volume=s.volume/100;}else control('volume',{volume:s.volume}).catch(notice);return;}
-    if(e.key==='m'||e.key==='M'||e.key==='ь'||e.key==='Ь'){
-      e.preventDefault();
-      if(s.volume>0){s.prevVolume=s.volume;s.volume=0;}else{s.volume=s.prevVolume||70;}
-      $('xmVolume').value=s.volume;renderProgress();
-      if(s.device==='local'){if(native())nativeSend('volume',{volume:s.volume});else audio.volume=s.volume/100;}
-      else control('volume',{volume:s.volume}).catch(notice);
-      return;
-    }
+    if(!canAdjust())return;
+    const value=samePlayback(pendingVolume)?pendingVolume.value:s.volume;
+    let level;
+    if(e.key==='ArrowUp')level=Math.min(100,Math.round(value+5));
+    else if(e.key==='ArrowDown')level=Math.max(0,Math.round(value-5));
+    else if(['m','ь'].includes(e.key?.toLowerCase())){
+      if(value>0){s.prevVolume=value;level=0;}else level=s.prevVolume||70;
+    }else return;
+    e.preventDefault();
+    if(s.device==='local')setLocalLevel(level);else sendPcVolume(level);
   });
   document.addEventListener('xass:view',event=>{const visible=event.detail?.name==='music';$('xmMini').classList.toggle('xm-outside',!visible);if(visible&&!s.loaded)load();});
   document.addEventListener('xass:boot',()=>{if(document.getElementById('view-music').classList.contains('on')&&!s.loaded)load();});
   setInterval(async()=>{
     if(s.current&&s.sessionOwned&&!s.transitioning&&Date.now()-s.lastPublish>4000&&!(native()&&s.device==='local'))publish();
-    if(s.device==='local'||!s.current||s.pcPolling||document.hidden||s.transitioning)return;
-    s.pcPolling=true;const generation=s.playGeneration,device=s.device;
-    try{const result=await request('players'),player=(result.players||[]).find(p=>p.source_name===device.slice(6));if(!player?.online)throw new Error('Компьютер не в сети');if(!player.available)throw new Error('Обновите Windows-агент для управления музыкой');const data=player.music_player||{};if(generation===s.playGeneration&&device===s.device){if(data.track_id!==s.current?.id&&Date.now()-s.lastPlayAt<15000)return;applyPc(data);}}
-    catch(error){if(device===s.device){s.error=error.message;renderPlayer();}}finally{s.pcPolling=false;}
+    if(s.device==='local'||!s.current||s.pcPolling||document.hidden||s.transitioning||
+       samePlayback(pendingSeek)||samePlayback(pendingVolume))return;
+    s.pcPolling=true;
+    const context=playbackContext(),seekAt=seekSeq,volumeAt=volumeSeq;
+    const fresh=()=>samePlayback(context)&&!s.transitioning&&seekAt===seekSeq&&volumeAt===volumeSeq;
+    try{
+      const result=await request('players');
+      if(!fresh())return;
+      const player=(result.players||[]).find(p=>p.source_name===context.device.slice(6));
+      if(!player?.online)throw new Error('Компьютер не в сети');
+      if(!player.available)throw new Error('Обновите Windows-агент для управления музыкой');
+      const data=player.music_player||{};
+      if(data.track_id!==s.current?.id&&Date.now()-s.lastPlayAt<15000)return;
+      applyPc(data);
+    }catch(error){if(fresh()){s.error=error.message;renderPlayer();}}finally{s.pcPolling=false;}
   },5000);
-  window.addEventListener('pagehide',()=>{if(s.device==='local'&&s.sessionOwned&&s.current&&!native()){s.state=audio.paused?'paused':'playing';publish();}});
+  window.addEventListener('pagehide',()=>{
+    if(s.device==='local'&&s.sessionOwned&&s.current&&!native()&&!s.transitioning){
+      if(['playing','paused'].includes(s.state))s.state=audio.ended?'ended':audio.paused?'paused':'playing';
+      publish();
+    }
+  });
   for(const id of ['logoutBtn','logoutAllBtn'])$(id)?.addEventListener('click',()=>{s.enabled=false;s.playGeneration++;s.sessionOwned=false;cancelBrowserStart?.();audio.pause();audio.removeAttribute('src');audio.load();if(native())nativeSend('stop');});
   X.music={state:s,localNames,load,play,toggle,seek,chooseDevice,mediaUrl,seconds,base64,renderLibrary,setMediaSession};
   renderLibrary();if(native())nativeSend('downloads');

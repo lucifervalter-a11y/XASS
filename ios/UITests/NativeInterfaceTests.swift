@@ -25,10 +25,12 @@ final class NativeInterfaceTests: XCTestCase {
     @MainActor func testExchangeIsNativeAndNeedsFirstPairing() {
         let app = launch(screen: "home")
         let exchange = app.buttons["nativeHomeExchange"]
-        XCTAssertTrue(exchange.waitForExistence(timeout: 12))
+        XCTAssertTrue(exchange.waitForExistence(timeout: 12), "exchange-entry")
+        XCTAssertTrue(exchange.wait(for: \.isHittable, toEqual: true, timeout: 10), "exchange-hit")
         exchange.tap()
-        XCTAssertTrue(app.buttons["exchangeCreate"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.textFields["exchangeCode"].exists)
+        XCTAssertTrue(app.navigationBars["Обмен"].waitForExistence(timeout: 12), "exchange-route")
+        XCTAssertTrue(app.buttons["exchangeCreate"].waitForExistence(timeout: 10), "exchange-create")
+        XCTAssertTrue(app.textFields["exchangeCode"].waitForExistence(timeout: 10), "exchange-field")
         XCTAssertFalse(app.buttons["exchangeReconnect"].exists)
         XCTAssertFalse(app.buttons["exchangeBeginDisplay"].exists)
         XCTAssertEqual(app.webViews.count, 0)
@@ -187,13 +189,21 @@ final class NativeInterfaceTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--native-ui-fixture", "--native-ui-screen", screen]
         app.launch()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20), "fixture-foreground")
+        if screen == "home" {
+            // Wait for bootstrap to replace the placeholder greeting and the
+            // overlaid mini player to finish mounting before the first press.
+            XCTAssertTrue(app.staticTexts["Тестовый XASS"].waitForExistence(timeout: 15), "fixture-home")
+            XCTAssertTrue(app.buttons["miniPlayerPlayPause"].waitForExistence(timeout: 12), "fixture-mini")
+        }
         return app
     }
 
     @MainActor private func selectTab(_ title: String, in app: XCUIApplication) {
         let tab = app.tabBars.buttons[title]
         XCTAssertTrue(tab.waitForExistence(timeout: 10))
-        XCTAssertTrue(tab.isHittable, "The mini player must not cover the \(title) tab")
+        XCTAssertTrue(tab.wait(for: \.isHittable, toEqual: true, timeout: 10),
+                      "The mini player must not cover the \(title) tab")
         let mini = app.buttons["miniPlayerPlayPause"]
         XCTAssertTrue(mini.waitForExistence(timeout: 4))
         XCTAssertLessThanOrEqual(mini.frame.maxY, tab.frame.minY, "Mini controls must be above the tab")

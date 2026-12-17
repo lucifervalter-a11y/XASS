@@ -26,10 +26,12 @@ function runtime(api, options={}) {
     return result;
   }};
   const window={XASS:X,addEventListener:(name,fn)=>{events[name]=fn;}};
-  const document={getElementById:get,createElement:tag=>get(tag==='audio'?'audio':tag),body:node('body'),addEventListener(){},querySelectorAll(){return[];}};
+  const audio=get('audio');audio.volume=1;
+  if(options.locked)Object.defineProperty(audio,'volume',{get:()=>1,set(){}});
+  const document={getElementById:get,createElement:tag=>get(tag==='audio'?'audio':tag),body:node('body'),addEventListener(k,fn){events[k]=fn;},querySelectorAll(){return[];}};
   const context=vm.createContext({window,document,navigator:{userAgent:'QA'},location:{origin:'https://xass.example'},crypto:webcrypto,URL,URLSearchParams,FormData,Uint8Array,Promise,Number,Math,Date,setInterval(fn){intervals.push(fn);},setTimeout:options.fastTimers?(fn,ms)=>setTimeout(fn,Math.min(ms,10)):setTimeout,clearTimeout,btoa:raw=>Buffer.from(raw,'latin1').toString('base64')});
   vm.runInContext(source,context);
-  return{music:X.music,X,window,nodes,events,requests,toasts,intervals};
+  return{music:X.music,document,X,window,nodes,events,requests,toasts,intervals};
 }
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 
@@ -308,4 +310,136 @@ test('explicit PC sharing updates only the setting without stale playback fields
   assert.equal(r.music.state.shareSite,true);assert.equal(r.requests.length,1);
   const body=r.requests[0].body;assert.equal(body.share_site,true);assert.equal(body.takeover,false);
   for(const field of ['track_id','device','state','position'])assert(!(field in body),field+' must remain server-owned');
+});
+
+test('scrub previews both clocks and the accessible position until release or cancellation',async()=>{
+  const r=runtime(), state=r.music.state, bar=r.nodes.get('xmSeek'), audio=r.nodes.get('audio');
+  const song={id:1,title:'Example',duration:150};
+  Object.assign(state,{tracks:[song],current:song,duration:150,state:'playing',sessionOwned:true});
+  const values={};
+  bar.setAttribute=(k,v)=>values[k]=v;
+  audio.currentTime=20;audio.handlers.timeupdate();
+  bar.value='95';bar.handlers.input();
+  audio.currentTime=21;audio.handlers.timeupdate();
+  assert.equal(state.position,21);
+  assert.equal(r.nodes.get('xmPosition').textContent,'1:35');
+  assert.equal(r.nodes.get('xmDuration').textContent,'−0:55');
+  assert.equal(values['aria-valuetext'],'1:35 из 2:30');
+  assert.equal(r.requests.length,0);
+  bar.handlers.pointercancel();
+  assert.equal(r.nodes.get('xmPosition').textContent,'0:21');
+  assert.equal(r.nodes.get('xmDuration').textContent,'−2:09');
+  assert.equal(bar.value,21);
+  assert.equal(audio.currentTime,21);
+  bar.value='99';bar.handlers.input();bar.handlers.change();await tick();
+  assert.equal(audio.currentTime,99);
+  assert.equal(r.requests[0].body.position,99);
+});
+
+test('finishing a queue survives pagehide and seeking into it becomes paused at the requested position',async()=>{
+  const r=runtime(), state=r.music.state, audio=r.nodes.get('audio');
+  const song={id:1,title:'Example',duration:120};
+  Object.assign(state,{tracks:[song],current:song,queue:[1],state:'playing',duration:120,position:120,sessionOwned:true});
+  audio.currentTime=120;audio.paused=true;audio.handlers.ended();await tick();
+  assert.equal(state.state,'ended');
+  r.events.pagehide();await tick();
+  assert.equal(state.state,'ended');
+  assert.equal(r.requests.at(-1).body.state,'ended');
+  await r.music.seek(36);await tick();
+  assert.equal(state.state,'paused');assert.equal(state.position,36);
+  await r.music.toggle();
+  assert.equal(audio.currentTime,36);
+  assert.ok(!audio.paused);assert(!r.requests.some(q=>q.path==='music/transfers'));
+});
+
+test('a late PC seek cannot replace a different song or override a newer seek',async()=>{
+  const send=[];
+  const r=runtime((p,o)=>p==='music/control'?
+    {status:200,data:{ok:true,command_id:send.length+1}}:p.startsWith('music/control/')?
+    new Promise(resolve=>send.push(pos=>resolve({status:200,data:{ok:true,status:'completed',
+      result:{ok:true,details:{track_id:1,state:'playing',position_sec:pos,duration_sec:130}}}}))):undefined);
+  const a={id:1,title:'First',duration:130},b={id:2,title:'Second',duration:120},s=r.music.state;
+  Object.assign(s,{current:a,tracks:[a,b],sessionOwned:true,device:'agent:PC',state:'playing',duration:130});
+  const first=r.music.seek(20);await tick();const second=r.music.seek(60);await tick();
+  send[1](60);await second;send[0](20);await first;
+  assert.equal(s.position,60);
+  const late=r.music.seek(90);await tick();
+  Object.assign(s,{current:b,position:5,duration:120,state:'paused'});
+  send[2](90);await late;
+  assert.equal(s.current.id,2);assert.equal(s.position,5);assert.equal(s.state,'paused');
+});
+
+test('dragging PC volume previews locally; a polling tick cannot move the thumb or resurrect an old volume',async()=>{
+  let resolveVolume;
+  const r=runtime(p=>p==='music/control/1'?new Promise(ok=>{resolveVolume=ok;}):p==='music/players'?
+    {status:200,data:{ok:true,players:[{source_name:'PC',online:true,available:true,
+      music_player:{state:'playing',track_id:4,position_sec:12,duration_sec:130,volume:22}}]}}:undefined);
+  const a={id:4,title:'Voice',duration:130},s=r.music.state;
+  Object.assign(s,{current:a,tracks:[a],sessionOwned:true,device:'agent:PC',state:'playing',duration:130,volume:40});
+  const bar=r.nodes.get('xmVolume');
+  bar.value=83;bar.handlers.input();
+  await r.intervals[0]();
+  assert.equal(bar.value,83); assert.equal(s.volume,22); assert.equal(s.position,12);
+  bar.handlers.pointercancel();
+  assert.equal(bar.value,22);assert.equal(r.requests.length,1);
+  bar.value=70;bar.handlers.input();bar.value=86;bar.handlers.input();bar.handlers.change();await tick();
+  const writes=r.requests.filter(q=>q.method==='POST');
+  assert.equal(writes.length,1);assert.equal(writes[0].body.volume,86);
+  assert.equal(writes[0].body.source_name,'PC');
+  await r.intervals[0]();
+  assert.equal(bar.value,86);
+  assert.equal(r.requests.filter(q=>q.path==='music/players').length,1);
+  resolveVolume({status:200,data:{ok:true,status:'completed',result:{ok:true,details:{volume:85}}}});
+  await tick();assert.equal(s.volume,85);assert.equal(bar.value,85);
+});
+
+test('switching a track mid-drag never dispatches that gesture against the new track',async()=>{
+  const r=runtime(), state=r.music.state, seek=r.nodes.get('xmSeek'), volume=r.nodes.get('xmVolume');
+  const first={id:1,title:'First',duration:120},second={id:2,title:'Second',duration:200};
+  Object.assign(state,{tracks:[first,second],current:first,device:'agent:PC',state:'playing',duration:120,volume:32});
+  seek.value=111;seek.handlers.input();volume.value=80;volume.handlers.input();
+  Object.assign(state,{current:second,position:10,duration:200,volume:56});
+  seek.handlers.change();volume.handlers.change();await tick();
+  assert.equal(r.requests.length,0);assert.equal(seek.value,10);assert.equal(volume.value,56);
+});
+
+test('read-only media volume has a useful hint, not a fake local slider; PC and native stay adjustable',async()=>{
+  for (const locked of [false,true]) {
+    const r=runtime(undefined,{locked}),song={id:1,title:'Fixture',duration:70};
+    Object.assign(r.music.state,{tracks:[song],current:song,sessionOwned:true,device:'local'});
+    const audio=r.nodes.get('audio');
+    assert.equal(audio.volume,1,'silent capability probe must restore the level');
+    audio.handlers.playing();
+    assert.equal(r.nodes.get('xmVolumeControl').hidden,locked);
+    assert.equal(r.nodes.get('xmSystemVolume').hidden,!locked);
+    const bar=r.nodes.get('xmVolume');bar.value=35;bar.handlers.input();bar.handlers.change();
+    assert.equal(audio.volume,locked?1:0.35);
+    r.music.state.device='agent:PC';
+    await r.intervals[0]();
+    assert.equal(r.nodes.get('xmVolumeControl').hidden,false);
+    r.music.state.device='local';
+    const sent=[];
+    r.window.XASS_NATIVE_AUDIO=true;
+    r.window.webkit={messageHandlers:{xassAudio:{postMessage:m=>sent.push(m)}}};
+    r.events['xass:native-audio']({detail:{trackId:1,position:30,state:'playing'}});
+    assert.equal(r.nodes.get('xmVolumeControl').hidden,false);
+    bar.value=51;bar.handlers.input();bar.handlers.change();
+    assert.equal(sent.at(-1).volume,51);
+  }
+});
+
+test('music shortcuts must not hijack unrelated pages, text input or focused buttons',()=>{
+  const r=runtime(), state=r.music.state;
+  const fire=()=>{let taken=false;r.events.keydown({key:'ArrowUp',preventDefault(){taken=true;}});return taken;};
+  Object.assign(state,{current:{id:42,title:'Song'},volume:75});
+  assert.equal(fire(),false);
+  state.playerOpen=true;
+  r.document.activeElement={tagName:'INPUT'};
+  assert.equal(fire(),false);
+  r.document.activeElement={tagName:'BUTTON',closest:()=>true};
+  assert.equal(fire(),false);
+  assert.equal(state.volume,75);
+  r.document.activeElement=null;
+  assert.equal(fire(),true);
+  assert.equal(state.volume,80);
 });
