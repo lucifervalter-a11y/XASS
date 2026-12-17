@@ -11,7 +11,7 @@ concurrency:
 
 jobs:
   guard:
-    if: github.repository == 'lucifervalter-a11y/XASS' && github.event.repository.private == false && github.ref == 'refs/heads/preview/xass-0.22.0' && github.event.head_commit.message == 'Build and publish XASS 0.22.0 beta 1 for five platforms'
+    if: github.repository == 'lucifervalter-a11y/XASS' && github.event.repository.private == false && github.ref == 'refs/heads/preview/xass-0.22.0' && github.event.head_commit.message == 'Verify and publish XASS 0.22.0 beta 1 for five platforms'
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     steps:
@@ -96,11 +96,14 @@ jobs:
           for asset in "${files[@]}"; do test -f "$asset" && test ! -L "$asset" && test -s "$asset" || exit 1; done
           sha256sum --strict -c SHA256SUMS
           sha256sum "${files[@]}" | LC_ALL=C sort > "$RUNNER_TEMP/local"
-          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/preview%2Fxass-0.22.0" --jq .commit.sha)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/preview/xass-0.22.0" --jq .object.sha)" = "$GITHUB_SHA"
           gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --draft \
             --title "XASS 0.22.0 · Бета 1 — Windows, iOS, Android, macOS и Linux" \
             --notes-file INSTALL-RU.md "${files[@]}"
-          id="$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json databaseId --jq '.databaseId')"
+          id="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -er --arg tag "$TAG" --arg rev "$GITHUB_SHA" \
+            '[.[] | select(.draft and .prerelease and .tag_name==$tag and .target_commitish==$rev)] |
+             if length==1 then .[0].id else error("Unique beta draft not found") end')"
+          [[ "$id" =~ ^[0-9]+$ ]]
           endpoint="repos/$GITHUB_REPOSITORY/releases/$id"
           gh api "$endpoint" | jq -e --arg rev "$GITHUB_SHA" --arg tag "$TAG" \
             '.draft and .prerelease and .tag_name==$tag and .target_commitish==$rev and (.assets|length)==10 and all(.assets[]; .state=="uploaded" and .size>0)' >/dev/null
