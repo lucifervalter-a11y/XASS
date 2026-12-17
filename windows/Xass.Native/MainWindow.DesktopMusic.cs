@@ -29,10 +29,6 @@ public sealed class MusicCatalogRow : INotifyPropertyChanged
     public string Display => $"{(Current ? "▶ " : "")}{(Favorite ? "★ " : "")}{Title}\n{string.Join(" · ", new[] { Artist, Album, $"{(int)Duration / 60}:{(int)Duration % 60:00}" }.Where(s => !string.IsNullOrWhiteSpace(s)))}";
     public event PropertyChangedEventHandler? PropertyChanged;
 }
-public sealed record MusicQueueRow(int Index, string Path, string Title, bool Exists)
-{
-    public string Display => $"{Title}{(Exists ? "" : " · файл не найден")}";
-}
 public sealed record MusicLyricRow(double? Time, string Text)
 {
     public override string ToString() => Text;
@@ -117,8 +113,11 @@ public sealed partial class MainWindow
     private async void OnDesktopMusicNavigated(string page)
     {
         musicPageVisible = page == "music";
+        if(!musicPageVisible)labelGeneration++;
         if (!desktopMusicActive || !musicPageVisible) return;
-        _ = RefreshCollectionAsync();
+        if(collection is not null && DateTime.UtcNow<libraryDue)
+            _ = RefreshTrackLabelsAsync();
+        else _ = RefreshCollectionAsync();
         await PollDesktopMusicAsync();
         if (!musicCatalogLoaded && !musicCatalogBusy) await LoadDesktopCatalogAsync(0, musicSearch.Text.Trim(), "reset");
     }
@@ -285,7 +284,9 @@ public sealed partial class MainWindow
         if (queueSignature != musicQueueSignature)
         {
             var queue = snap.GetProperty("queue").EnumerateArray().Select(r => new MusicQueueRow(r.GetProperty("index").GetInt32(), r.GetProperty("path").GetString() ?? "", r.GetProperty("title").GetString() ?? "", r.GetProperty("exists").GetBoolean())).ToList();
-            queuedMusic = queue; musicQueueSignature = queueSignature; ApplyLocalFilter();
+            queuedMusic = queue; musicQueueSignature = queueSignature;
+            MergeQueuedLabels();
+            ApplyLocalFilter();
         }
         int? current = snap.GetProperty("track_id").ValueKind == JsonValueKind.Number ? snap.GetProperty("track_id").GetInt32() : null;
         foreach (var row in musicRows) row.Current = musicOwner == "agent" && row.Id == current;

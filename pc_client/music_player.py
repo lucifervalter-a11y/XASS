@@ -243,19 +243,14 @@ def _syncsafe(data: bytes) -> int:
 
 
 def _decode_encoded(encoding: int, raw: bytes) -> str:
-    raw = raw.split(b"\x00\x00" if encoding in {1, 2} else b"\x00", 1)[0]
+    if encoding not in (0, 1, 2, 3):
+        return ""
+    # A UTF-16LE ASCII character ends in 00. Splitting on a raw pair of
+    # zero bytes also eats that final byte and invalidates the whole label.
     try:
-        if encoding == 0:
-            return raw.decode("latin-1")
-        if encoding == 1:
-            return raw.decode("utf-16")
-        if encoding == 2:
-            return raw.decode("utf-16-be")
-        if encoding == 3:
-            return raw.decode("utf-8")
+        return raw.decode(("latin-1", "utf-16", "utf-16-be", "utf-8")[encoding]).partition("\0")[0]
     except UnicodeError:
         return ""
-    return ""
 
 
 def _split_encoded(encoding: int, data: bytes, start: int) -> int:
@@ -289,7 +284,14 @@ def _apic_bytes(data: bytes) -> bytes:
     return blob if 32 <= len(blob) <= _ART_SCAN else b""
 
 
-def _id3_notes(tag: bytes) -> tuple[str, bytes]:
+def _label(fields: dict, key: str, value: str):
+    value = " ".join(value[:1024].split())
+    value = "".join(c for c in value if c.isprintable())[:240].strip()
+    if value:
+        fields.setdefault(key, value)
+
+
+def _id3_notes(tag: bytes, fields=None, *, labels_only=False) -> tuple[str, bytes]:
     if len(tag) < 10 or tag[:3] != b"ID3" or tag[3] not in {3, 4} or tag[5] & 0x80:
         return "", b""
     try:
@@ -319,7 +321,9 @@ def _id3_notes(tag: bytes) -> tuple[str, bytes]:
                 return "", b""
             offset = extended
     lyrics, artwork = "", b""
-    while offset + 10 <= len(body) and not (lyrics and artwork):
+    while offset + 10 <= len(body):
+        if lyrics and artwork and (fields is None or len(fields) == 2):
+            break
         name = body[offset:offset + 4]
         if name == b"\x00\x00\x00\x00" or not name.isalnum():
             break
@@ -334,6 +338,12 @@ def _id3_notes(tag: bytes) -> tuple[str, bytes]:
         frame, offset = body[offset:offset + size], offset + size
         blocked = flags & (0x00E0 if version == 3 else 0x000E)
         if blocked:
+            continue
+        if fields is not None and name in (b"TIT2", b"TPE1") and 2 <= size <= 4096:
+            _label(fields, "title" if name == b"TIT2" else "artist", _decode_encoded(frame[0], frame[1:]))
+        if labels_only:
+            if len(fields) == 2:
+                break
             continue
         if name == b"USLT" and not lyrics:
             lyrics = _uslt_text(frame)
@@ -362,7 +372,7 @@ def _picture_bytes(block: bytes) -> bytes:
     return block[start:start + data_len]
 
 
-def _vorbis_comments(data: bytes) -> tuple[str, bytes]:
+def _vorbis_comments(data: bytes, fields=None, *, labels_only=False) -> tuple[str, bytes]:
     try:
         if len(data) < 8:
             return "", b""
@@ -387,6 +397,12 @@ def _vorbis_comments(data: bytes) -> tuple[str, bytes]:
             if not separator:
                 continue
             name = key.decode("ascii", "ignore").lower()
+            if fields is not None and name in ("artist", "title") and len(value) <= 4096:
+                _label(fields, name, value.decode("utf-8", "ignore"))
+            if labels_only:
+                if len(fields) == 2:
+                    break
+                continue
             if name in {"lyrics", "unsyncedlyrics"} and not lyrics:
                 lyrics = value.decode("utf-8", "replace")
             elif name == "metadata_block_picture" and not artwork:
@@ -398,7 +414,7 @@ def _vorbis_comments(data: bytes) -> tuple[str, bytes]:
         return "", b""
 
 
-def _flac_notes(source) -> tuple[str, bytes]:
+def _flac_notes(source, fields=None, *, labels_only=False) -> tuple[str, bytes]:
     lyrics, artwork = "", b""
     for _ in range(64):
         header = source.read(4)
@@ -407,11 +423,16 @@ def _flac_notes(source) -> tuple[str, bytes]:
         kind, size = header[0] & 0x7F, int.from_bytes(header[1:], "big")
         if size > ( _ART_SCAN if kind == 6 else _TAG_SCAN):
             break
+        if kind != 4 and (labels_only or kind != 6):
+            source.seek(size, 1)
+            if header[0] & 0x80:
+                break
+            continue
         block = source.read(size)
         if len(block) != size:
             break
         if kind == 4:
-            text, picture = _vorbis_comments(block)
+            text, picture = _vorbis_comments(block, fields, labels_only=labels_only)
             lyrics = lyrics or text
             artwork = artwork or picture
         elif kind == 6:
@@ -421,19 +442,18 @@ def _flac_notes(source) -> tuple[str, bytes]:
     return lyrics, artwork
 
 
-def _ogg_notes(blob: bytes) -> tuple[str, bytes]:
+def _ogg_notes(blob: bytes, fields=None, *, labels_only=False) -> tuple[str, bytes]:
     """Reassemble bounded Ogg packets before parsing Vorbis comments.
 
     A comment packet commonly crosses page boundaries. Scanning raw file bytes
     feeds the next page header and lacing table into the comment payload, so a
     perfectly valid long lyrics/artwork tag disappears.
     """
-    lyrics, artwork = "", b""
     offset, pages = 0, 0
     packet = bytearray()
     serial = None
     orphan = False
-    while offset + 27 <= len(blob) and pages < 256 and not (lyrics and artwork):
+    while offset + 27 <= len(blob) and pages < 256:
         if blob[offset:offset + 4] != b"OggS" or blob[offset + 4] != 0:
             break
         header_type = blob[offset + 5]
@@ -469,27 +489,32 @@ def _ogg_notes(blob: bytes) -> tuple[str, bytes]:
                     packet.extend(segment)
             if length < 255:
                 if not orphan and packet.startswith(b"\x03vorbis"):
-                    text, picture = _vorbis_comments(bytes(packet[7:]))
-                    lyrics = lyrics or text
-                    artwork = artwork or picture
+                    text, picture = _vorbis_comments(bytes(packet[7:]), fields, labels_only=labels_only)
+                    # Only the first Vorbis comment packet belongs to this
+                    # track. Don't walk sample packets or merge chained tags.
+                    return text, picture
                 packet.clear(); orphan = False
         offset, pages = page_end, pages + 1
-    return lyrics, artwork
+    return "", b""
 
 
-def _wav_notes(source, size: int) -> tuple[str, bytes]:
+def _wav_notes(source, size: int, fields=None, *, labels_only=False) -> tuple[str, bytes]:
     source.seek(12)
     scanned = 12
-    while scanned + 8 <= min(size, _TAG_SCAN):
+    for _ in range(256):
+        if scanned + 8 > size:
+            break
         chunk = source.read(8)
         if len(chunk) < 8:
             break
         length = int.from_bytes(chunk[4:8], "little")
         scanned += 8
-        if length < 0 or length > _TAG_SCAN or scanned + length > size:
+        if scanned + length > size:
             break
         if chunk[:3] == b"ID3" or chunk[:4] in {b"id3 ", b"ID3 "}:
-            return _id3_notes(source.read(length))
+            if length > _TAG_SCAN:
+                break
+            return _id3_notes(source.read(length), fields, labels_only=labels_only)
         skip = length + (length & 1)
         source.seek(skip, 1)
         scanned += skip
@@ -528,9 +553,10 @@ def _jpeg_artwork(data: bytes) -> bytes:
         return b""
 
 
-def embedded_notes(path: Path) -> dict[str, Any]:
-    """Lyrics and cover already stored in the audio file. No network and no transcription."""
-    empty = {"lyrics": "", "artwork": b""}
+def embedded_notes(path: Path, *, labels_only: bool = False) -> dict[str, Any]:
+    """Local metadata only. Library discovery never decodes artwork or returns lyrics."""
+    fields = {}
+    empty = {} if labels_only else {"lyrics": "", "artwork": b""}
     try:
         if Path(path).is_symlink() or not Path(path).is_file():
             return empty
@@ -539,22 +565,27 @@ def embedded_notes(path: Path) -> dict[str, Any]:
             return empty
         with Path(path).open("rb") as source:
             header = source.read(16)
-            if header.startswith(b"ID3"):
+            if header.startswith(b"ID3") and len(header) >= 10:
+                needed = 10 + _syncsafe(header[6:10])
+                if needed > min(size, _TAG_SCAN + 10):
+                    return empty
                 source.seek(0)
-                lyrics, artwork = _id3_notes(source.read(min(size, _TAG_SCAN + 10)))
+                lyrics, artwork = _id3_notes(source.read(needed), fields, labels_only=labels_only)
             elif header.startswith(b"fLaC"):
                 source.seek(4)
-                lyrics, artwork = _flac_notes(source)
+                lyrics, artwork = _flac_notes(source, fields, labels_only=labels_only)
             elif header.startswith(b"OggS"):
                 source.seek(0)
-                lyrics, artwork = _ogg_notes(source.read(min(size, _TAG_SCAN)))
+                lyrics, artwork = _ogg_notes(source.read(min(size, _TAG_SCAN)), fields, labels_only=labels_only)
             elif header.startswith(b"RIFF"):
-                lyrics, artwork = _wav_notes(source, size)
+                lyrics, artwork = _wav_notes(source, size, fields, labels_only=labels_only)
             else:
                 return empty
     except (OSError, ValueError):
         return empty
-    return {"lyrics": _clean_lyrics(lyrics), "artwork": _jpeg_artwork(artwork)}
+    if labels_only:
+        return fields
+    return {**fields, "lyrics": _clean_lyrics(lyrics), "artwork": _jpeg_artwork(artwork)}
 
 
 class NativeAudio:
@@ -876,8 +907,8 @@ class MusicPlayer:
                 return self.snapshot()
             self._discard_track()
             self._track_id = None
-            self._title = (title.strip() or resolved.stem)[:256]
-            self._artist = artist.strip()[:256]
+            self._title = (title.strip() or notes.get("title") or resolved.stem)[:256]
+            self._artist = (artist.strip() or notes.get("artist", ""))[:256]
             self._downloaded_bytes = self._total_bytes = resolved.stat().st_size
             self._media_transport = "local_file"
             self._path, self._duration, self._ephemeral = resolved, duration, False

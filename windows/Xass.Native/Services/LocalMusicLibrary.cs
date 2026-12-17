@@ -4,6 +4,33 @@ namespace Xass.Native.Services;
 
 public sealed record LocalCollection(IReadOnlyList<string> Paths, int Backups, bool Limited, int Unavailable);
 
+public sealed class MusicQueueRow(int index, string path, string title, bool exists)
+    : System.ComponentModel.INotifyPropertyChanged
+{
+    public int Index { get; } = index;
+    public string Path { get; } = path;
+    public bool Exists { get; } = exists;
+    private string? embeddedTitle;
+    public string Title => embeddedTitle ?? title;
+    public string Artist { get; private set; } = "";
+    public string Display => Title + (Artist.Length == 0 ? "" : " · " + Artist)
+        + (Exists ? "" : " · файл не найден");
+    public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+    public void SetLabels(string? name, string? performer)
+    {
+        string next = string.IsNullOrWhiteSpace(name) ? title : name;
+        string who = performer ?? "";
+        if (Title == next && Artist == who) return;
+        embeddedTitle = string.IsNullOrWhiteSpace(name) ? null : name;
+        Artist = who;
+        PropertyChanged?.Invoke(this, new(nameof(Display)));
+    }
+    public bool Matches(string filter) =>
+        Title.Contains(filter, StringComparison.CurrentCultureIgnoreCase)
+        || Artist.Contains(filter, StringComparison.CurrentCultureIgnoreCase)
+        || title.Contains(filter, StringComparison.CurrentCultureIgnoreCase);
+}
+
 /// <summary>Local-only library. No uploads, credentials, network drives or Telegram archive.</summary>
 public static class LocalMusicLibrary
 {

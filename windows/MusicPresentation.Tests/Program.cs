@@ -46,6 +46,17 @@ Require(history.Observe("playing","a","Track","Artist",now),"returning to an ear
 for(int i=0;i<60;i++) history.Observe("playing","track-"+i,"Title "+i,"",now.AddMinutes(i));
 Require(history.Entries.Count==50 && history.Entries[0].Title=="Title 59" && history.Entries[^1].Title=="Title 10","bounded real session history");
 Require(new MusicSessionHistory().Entries.Count==0,"history is not fabricated or persisted across sessions");
+var named = new MusicQueueRow(-1, "private/location/original.mp3", "original", true);
+int renamed = 0;
+named.PropertyChanged += (_, e) => { if (e.PropertyName == "Display") renamed++; };
+named.SetLabels("Тихий свет (Live)", "Группа Север");
+Require(named.Display=="Тихий свет (Live) · Группа Север" && renamed==1, "local labels render once");
+Require(named.Matches("севЕР") && named.Matches("LIVE") && named.Matches("Original"), "artist, title and file search");
+Require(!named.Matches("private"), "folder names are not part of music search");
+named.SetLabels("Тихий свет (Live)", "Группа Север");
+Require(renamed==1, "do not replace list rows while scrolling");
+named.SetLabels(null, "");
+Require(named.Display=="original" && !named.Matches("Север") && renamed==2, "tagless fallback");
 if (args.Contains("--local-counts"))
 {
     var mine=LocalMusicLibrary.Discover(Environment.GetFolderPath(Environment.SpecialFolder.MyMusic),

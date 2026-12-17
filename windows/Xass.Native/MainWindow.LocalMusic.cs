@@ -7,12 +7,15 @@ namespace Xass.Native;
 
 public sealed partial class MainWindow
 {
-    private readonly TextBox localFilter = new() { PlaceholderText = "Поиск на этом ПК", MaxLength = 100 };
+    private readonly TextBox localFilter = new() { PlaceholderText = "Песня, артист или файл", MaxLength = 100 };
     private readonly TextBlock libraryNote = new() { Opacity = .8, FontSize = 12, TextWrapping = TextWrapping.Wrap };
     private Button libraryRestore = null!, libraryScan = null!;
     private bool libraryScanning, libraryRestoring;
     private List<MusicQueueRow> queuedMusic = new();
     private LocalCollection? collection;
+    private readonly Dictionary<string, MusicQueueRow> localRows = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (string? Title, string? Artist)> localTags = new(StringComparer.OrdinalIgnoreCase);
+    private int labelGeneration;
     private DateTime libraryDue;
 
     private UIElement LocalSearchBar()
@@ -54,11 +57,16 @@ public sealed partial class MainWindow
             var token=lifetime.Token;
             var found=await Task.Run(()=>LocalMusicLibrary.Discover(music,root,token),token);
             if(closed)return;
+            labelGeneration++;
+            localRows.Clear();
+            localTags.Clear();
             collection=found;
+            foreach(var row in queuedMusic)row.SetLabels(null,null);
             libraryDue=DateTime.UtcNow.AddMinutes(2);
             libraryRestore.Visibility=found.Backups>0?Visibility.Visible:Visibility.Collapsed;
             ApplyLocalFilter();
             if(!musicSourceChosen && found.Paths.Count>0)musicSource.SelectedIndex=0;
+            _ = RefreshTrackLabelsAsync();
         }
         catch(OperationCanceledException){}
         catch(Exception){if(!closed)libraryNote.Text="Не удалось открыть «Музыку». Файлы можно добавить вручную.";}
@@ -93,6 +101,57 @@ public sealed partial class MainWindow
         finally{libraryRestoring=false;if(!closed)libraryScan.IsEnabled=libraryRestore.IsEnabled=true;}
     }
 
+    // Update labels in place so the current selection, keyboard focus and
+    // scroll position survive a scan. Only scan known library paths, never
+    // old entries from the queue outside Music and XASS Music.
+    private async Task RefreshTrackLabelsAsync()
+    {
+        int generation=++labelGeneration;
+        if(!musicPageVisible || collection is null || closed)return;
+        var pending=collection.Paths.Where(p=>!localTags.ContainsKey(p)).ToArray();
+        try
+        {
+            foreach(var paths in pending.Chunk(6))
+            {
+                if(closed || !musicPageVisible || generation!=labelGeneration)return;
+                var reply=await MusicRequestAsync(new { action="labels", paths });
+                if(closed || generation!=labelGeneration)return;
+                var items=reply.GetProperty("items");
+                if(items.GetArrayLength()!=paths.Length)return;
+                bool refilter=false;
+                for(int i=0;i<paths.Length;i++)
+                {
+                    var item=items[i];
+                    refilter |= SetTrackLabels(paths[i], item.TryGetProperty("title",out var name)?name.GetString():null,
+                        item.TryGetProperty("artist",out var performer)?performer.GetString():null);
+                }
+                if(refilter)ApplyLocalFilter();
+                await Task.Delay(20,lifetime.Token);
+            }
+        }
+        catch(OperationCanceledException) { }
+        catch(Exception) { /* A missing tag never prevents selection by filename. */ }
+    }
+
+    private bool SetTrackLabels(string path,string? title,string? artist)
+    {
+        var query=localFilter.Text.Trim();
+        var queued=queuedMusic.Find(r=>StringComparer.OrdinalIgnoreCase.Equals(r.Path,path));
+        localRows.TryGetValue(path,out var row);
+        var visible=queued ?? row;
+        bool before=visible?.Matches(query) ?? false;
+        localTags[path]=(title,artist);
+        row?.SetLabels(title,artist);
+        queued?.SetLabels(title,artist);
+        return query.Length>0 && before!=(visible?.Matches(query) ?? false);
+    }
+
+    private void MergeQueuedLabels()
+    {
+        foreach(var row in queuedMusic)
+            if(localTags.TryGetValue(row.Path,out var tags))row.SetLabels(tags.Title,tags.Artist);
+    }
+
     private void ApplyLocalFilter()
     {
         string? selected=(musicQueue.SelectedItem as MusicQueueRow)?.Path;
@@ -100,15 +159,25 @@ public sealed partial class MainWindow
         var list=new List<MusicQueueRow>();
         string text=localFilter.Text.Trim();
         foreach(var row in queuedMusic.Where(x=>x.Exists))
-            if(seen.Add(row.Path) && row.Title.Contains(text,StringComparison.CurrentCultureIgnoreCase))list.Add(row);
+            if(seen.Add(row.Path) && row.Matches(text))list.Add(row);
         if(collection is not null)foreach(string path in collection.Paths)
         {
             if(!seen.Add(path))continue;
-            string title=Path.GetFileNameWithoutExtension(path);
-            if(title.Contains(text,StringComparison.CurrentCultureIgnoreCase))list.Add(new MusicQueueRow(-1,path,title,true));
+            if(!localRows.TryGetValue(path,out var row))
+            {
+                row=new MusicQueueRow(-1,path,Path.GetFileNameWithoutExtension(path),true);
+                localRows.Add(path,row);
+                if(localTags.TryGetValue(path,out var tags))row.SetLabels(tags.Title,tags.Artist);
+            }
+            if(row.Matches(text))list.Add(row);
         }
-        musicQueue.ItemsSource=list;
-        musicQueue.SelectedItem=list.Find(r=>StringComparer.OrdinalIgnoreCase.Equals(r.Path,selected))??list.FirstOrDefault();
+        // While searching, a tag may add a new match. Avoid rebinding the
+        // list at all if the result did not change.
+        if (musicQueue.ItemsSource is not List<MusicQueueRow> previous || !previous.SequenceEqual(list))
+        {
+            musicQueue.ItemsSource=list;
+            musicQueue.SelectedItem=list.Find(r=>StringComparer.OrdinalIgnoreCase.Equals(r.Path,selected))??list.FirstOrDefault();
+        }
         musicQueueEmpty.Text=text.Length>0?"Совпадений нет. Измените запрос.":
             "В папке «Музыка» нет MP3, WAV, FLAC или OGG. Выберите файл или откройте «Сервер».";
         libraryNote.Text=(collection?.Limited==true?"Показана часть папки · ":"")+

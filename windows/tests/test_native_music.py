@@ -72,6 +72,58 @@ class MusicServiceTests(unittest.TestCase):
     def cast(self, state="playing", **extra):
         (self.root / "music-playback.json").write_text(json.dumps({"state": state, "track_id": 7, "title": "Сервер", "position_sec": 0, "duration_sec": 100, "volume": 50, **extra}), encoding="utf-8")
 
+    def test_local_labels_and_playback_share_title_and_artist_without_rewriting(self):
+        from mutagen.id3 import ID3, TIT2, TPE1, USLT
+        track = self.root / "oldname.mp3"
+        tags = ID3()
+        tags.add(TIT2(encoding=1, text=["Тихий свет (Live)"]))
+        tags.add(TPE1(encoding=1, text=["Группа\nСевер"]))
+        tags.add(USLT(encoding=1, lang='rus', desc="", text="[00:01.00]Test"))
+        tags.save(track, v2_version=3)
+        original = track.read_bytes()
+        unknown = self.file("без тегов.wav")
+        result = self.request("labels", paths=[str(track), str(unknown), str(self.root / "missing.mp3")])
+        self.assertEqual(result["items"], [
+            {"title": "Тихий свет (Live)", "artist": "Группа Север"}, {}, {}])
+        self.assertFalse((self.root / "local-music.json").exists())
+        self.assertFalse(self.audio.devices)
+        self.request("open", paths=[str(track), str(unknown)])
+        current = self.wait_state("playing")
+        self.assertEqual(current["title"], "Тихий свет (Live)")
+        self.assertEqual(current["artist"], "Группа Север")
+        self.assertEqual(current["lyric_rows"], [{"time": 1.0, "text": "Test"}])
+        self.request("next")
+        current = self.wait_state("playing")
+        self.assertEqual((current["title"],current["artist"]), ("без тегов",""))
+        self.assertEqual(track.read_bytes(), original)
+        for bad in (None, [], [str(track)]*9):
+            with self.assertRaises(ValueError):
+                self.request("labels", paths=bad)
+        self.assertEqual(self.request("labels", paths=["https://example.test/1.mp3", "relative.mp3"])["items"], [{}, {}])
+
+    def test_labels_skip_large_pcm_and_ignore_broken_or_oversized_headers(self):
+        from mutagen.id3 import ID3, TIT2
+        tag = io.BytesIO()
+        id3 = ID3()
+        id3.add(TIT2(encoding=3, text=["За большим блоком"]))
+        id3.save(tag, v2_version=4)
+        blob = tag.getvalue()
+        pcm = 3 * 1024 * 1024
+        tail = b"id3 " + len(blob).to_bytes(4, "little") + blob
+        track = self.root / "example.wav"
+        with track.open("wb") as out:
+            out.write(b"RIFF" + (12 + pcm + len(tail)).to_bytes(4, "little") + b"WAVEdata")
+            out.write(pcm.to_bytes(4, "little"))
+            out.seek(pcm, 1)
+            out.write(tail)
+        damaged = self.root / "bad.mp3"
+        damaged.write_bytes(b"ID3\x04\x00\x00\x7f\x7f\x7f\x7f" + b"x"*30)
+        with patch.object(mp, "_jpeg_artwork", side_effect=AssertionError("not during indexing")):
+            result = self.request("labels", paths=[str(damaged),str(track)])
+        self.assertEqual(result["items"], [{},{"title":"За большим блоком"}])
+        self.assertFalse(self.audio.devices)
+        self.assertEqual(self.service.queue, [])
+
     def test_vorbis_duration_uses_unicode_path_and_releases_readonly_mapping(self):
         import miniaudio
 

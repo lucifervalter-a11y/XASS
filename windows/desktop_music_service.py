@@ -29,7 +29,7 @@ CAST_STATES = {"loading", "stopping", "playing", "paused", "error"}
 FIELDS = {"snapshot": set(), "open": {"paths"}, "local_play": {"index"}, "previous": set(),
           "next": set(), "pause": set(), "resume": set(), "stop": set(), "reset": set(),
           "seek": {"position"}, "volume": {"volume"}, "catalog": {"offset", "query"},
-          "play": {"track_id", "volume"}, "shutdown": set()}
+          "play": {"track_id", "volume"}, "labels": {"paths"}, "shutdown": set()}
 
 
 def clean_text(value, limit=240):
@@ -303,6 +303,18 @@ class MusicService:
             raise ValueError("Неверные поля запроса")
         if action == "snapshot":
             return self.snapshot()
+        if action == "labels":
+            from music_player import embedded_notes
+            paths = request["paths"]
+            if not isinstance(paths, list) or not 1 <= len(paths) <= 8:
+                raise ValueError("Недопустимый размер списка треков")
+            items = []
+            for value in paths:
+                try:
+                    items.append(embedded_notes(self._validate_file(value), labels_only=True))
+                except (ValueError, OSError, RuntimeError):
+                    items.append({})
+            return {"items": items}
         if action == "shutdown":
             self.close()
             return {"closed": True}
