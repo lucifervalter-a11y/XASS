@@ -194,6 +194,7 @@ import PhotosUI
                     NavigationLink { NativeDevicesView(store: store) } label: { Label("Устройства и управление", systemImage: "desktopcomputer") }.accessibilityIdentifier("nativeToolsDevices")
                     NavigationLink { NativeDownloadsView(store: store, audio: store.audio) } label: { Label("Загрузки и музыка офлайн", systemImage: "arrow.down.circle") }.accessibilityIdentifier("nativeToolsDownloads")
                     NavigationLink { NativeStorageView(store: store) } label: { Label("Музыкальное хранилище", systemImage: "externaldrive") }
+                    NavigationLink { NativeDiagnosticLogView() } label: { Label("Журнал приложения", systemImage: "doc.text.magnifyingglass") }.accessibilityIdentifier("nativeToolsAppDiagnostics")
                 }
                 if store.authorized {
                     Section("Управление XASS") {
@@ -206,7 +207,6 @@ import PhotosUI
                 Section {
                     NavigationLink { HermesView(hermes: HermesService(api: store.api), store: store) } label: { Label("XASS AI", systemImage: "sparkles") }.accessibilityIdentifier("nativeToolsHermes")
                     NavigationLink { ThemeSelectorView() } label: { Label("Тема оформления", systemImage: "paintpalette") }.accessibilityIdentifier("nativeToolsTheme")
-                    NavigationLink { NativeDiagnosticLogView() } label: { Label("Журнал приложения", systemImage: "doc.text.magnifyingglass") }.accessibilityIdentifier("nativeToolsAppDiagnostics")
                     NavigationLink { NativeSettingsView(app: app, store: store) } label: { Label("Настройки приложения", systemImage: "gearshape") }.accessibilityIdentifier("nativeToolsSettings")
                 }
             }.accessibilityIdentifier("nativeToolsList")

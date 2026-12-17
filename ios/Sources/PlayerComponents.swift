@@ -15,6 +15,13 @@ enum PlayerLayout {
     /// Space tab content reserves above the tab bar for the floating mini player.
     static let miniReservedHeight: CGFloat = 76
 
+    // A floating tab bar may reserve fewer points than the visual clearance
+    // of the player. Reserve the uncovered difference once, not the whole bar.
+    static func miniFootprint(height: CGFloat, host: CGFloat?, tab: CGFloat?, clearance: CGFloat) -> CGFloat {
+        guard let host, let tab, (0...140).contains(host - tab) else { return height }
+        return height + max(0, clearance - (host - tab))
+    }
+
     // A tab can report the full host bounds for one layout pass during
     // transitions. Never let a transient zero put the pill on top of tabs.
     static func clearance(measured: CGFloat, previous: CGFloat, minimum: CGFloat) -> CGFloat {

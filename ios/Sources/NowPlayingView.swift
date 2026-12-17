@@ -71,9 +71,11 @@ import UIKit
                                   onFrameChange: { frame in miniFrame = frame })
                         .background {
                             GeometryReader { proxy in
+                                let footprint = PlayerLayout.miniFootprint(height: proxy.size.height, host: hostBottom,
+                                                                           tab: tabContentBottom, clearance: clearance)
                                 Color.clear
-                                    .onAppear { onMiniHeightChange(proxy.size.height) }
-                                    .onChange(of: proxy.size.height) { _, height in onMiniHeightChange(height) }
+                                    .onAppear { onMiniHeightChange(footprint) }
+                                    .onChange(of: footprint) { _, height in onMiniHeightChange(height) }
                             }
                         }
                         .contentShape(Rectangle())

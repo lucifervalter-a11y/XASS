@@ -13,6 +13,14 @@ final class ExchangeDisplayTests: XCTestCase {
         XCTAssertEqual(PlayerLayout.clearance(measured: 0, previous: 72, minimum: 0), 0)
     }
 
+    func testTabScrollRangeKeepsTheLastControlAboveTheFloatingPlayer() {
+        XCTAssertEqual(PlayerLayout.miniFootprint(height: 70, host: 800, tab: 751, clearance: 66), 87)
+        XCTAssertEqual(PlayerLayout.miniFootprint(height: 92, host: 800, tab: 734, clearance: 66), 92)
+        XCTAssertEqual(PlayerLayout.miniFootprint(height: 70, host: 800, tab: 800, clearance: 0), 70)
+        XCTAssertEqual(PlayerLayout.miniFootprint(height: 70, host: 800, tab: 0, clearance: 66), 70)
+        XCTAssertEqual(PlayerLayout.miniFootprint(height: 70, host: nil, tab: nil, clearance: 66), 70)
+    }
+
     func testDeclinesAnythingOtherThanUnidirectionalVideo() {
         let answer = offer.replacingOccurrences(of: "a=sendonly", with: "a=recvonly")
         XCTAssertTrue(ExchangeDisplay.valid(offer, offer: true))
