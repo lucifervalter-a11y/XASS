@@ -106,6 +106,133 @@ class TelegramMusicIngestTests(unittest.IsolatedAsyncioTestCase):
         async with self.sessions() as session:
             return list(await session.scalars(select(MusicTrack).order_by(MusicTrack.id)))
 
+    async def test_synology_import_after_restart_only_direct_owner_music(self):
+        import time
+        from app.inbox_models import InboxReceipt
+        from app.models import AccessGrant, AppConfig
+        from app.services.inbox_worker import PersonalWorker
+        now = int(time.time())
+        cfg = self.settings.model_copy(update={"bot_token": "123456:fixture_only"})
+        bot = self.bot
+        bot.send_message = AsyncMock()
+        async with self.engine.begin() as writer:
+            await writer.run_sync(Base.metadata.create_all)
+        async with self.sessions() as db:
+            db.add(AppConfig(id=1, save_mode="SAVE_FULL", quiet_hours_enabled=False))
+            await db.commit()
+        track = self.put("track", name="first_song.wav", title="Тест", performer="Группа")
+        package = self.put("album", archive_bytes([("other.wav", silent_wav(6)),
+                                                  ("again.wav", silent_wav())]),
+                           message_id=2, name="Music.zip")
+        package["document"] = package.pop("audio")
+        track.update(date=now-180, caption="/grant 77")
+        package.update(date=now)
+        worker = PersonalWorker(cfg, bot, self.sessions, started=now)
+        self.addAsyncCleanup(worker.close)
+        worker.music.debounce_seconds = 20
+
+        async def submit(service, seq, msg):
+            async with self.sessions() as db:
+                await service.handle_update(db, {"update_id":seq, "message": msg})
+
+        for i, msg in enumerate((track, package), 300):
+            await submit(worker, i, msg)
+        self.assertEqual(len(worker.music.pending), 2)
+        await worker.close()
+        bot.get_file.assert_not_called()
+        again = PersonalWorker(cfg, bot, self.sessions, started=now+1)
+        self.addAsyncCleanup(again.close)
+        again.music.debounce_seconds = .01
+        await again.music.start()
+        self.assertIsNotNone(again.music.task)
+        await asyncio.wait_for(again.music.task, 10)
+        again.syncing = False
+        for seq, msg in enumerate((track, package), 300):
+            await submit(again, seq, msg)
+        forbidden = self.put("other", message_id=9)
+        forbidden.update(date=now-2)
+        for i, msg in enumerate((dict(forbidden, chat={"id": 42, "type": "group"}),
+                                dict(forbidden, has_protected_content=True),
+                                dict(forbidden, business_connection_id="b"),
+                                dict(forbidden, date=now+3600),
+                                dict(forbidden, date=0),
+                                dict(forbidden, date=now-86401),
+                                dict(forbidden, chat={"id": 77, "type": "private"}, **{"from":{"id": 77}}),
+                                dict(forbidden, audio=None, voice=forbidden["audio"]),
+                                dict(forbidden, audio=None, text="/grant 77")), 400):
+            await submit(again, i, msg)
+        self.assertEqual(self.downloads, 2)
+        self.assertFalse(again.music.pending)
+        self.assertEqual([(t.title, t.artist) for t in await self.rows()], [("Тест", "Группа"), ("other", "")])
+        async with self.sessions() as db:
+            self.assertEqual(len(list(await db.scalars(select(InboxReceipt)))), 2)
+            self.assertIsNone(await db.scalar(select(AccessGrant).where(AccessGrant.user_id == 77)))
+        bot.send_message.assert_not_called()
+        self.assertIn("Добавлено: 2 · Уже в библиотеке: 1", again.music.last_counts)
+        self.assertNotIn("Группа", again.music.last_counts)
+        async with self.sessions() as db:
+            from app.services.personal_inbox import preferences
+            prefs = await preferences(db, 42, cfg)
+            panel = await again.perform(db, prefs, "music", (), cb=True)
+            self.assertIn(again.music.last_counts, panel.body)
+            self.assertIn("Тест · Группа", panel.body)
+
+    async def test_synology_import_failures_are_private_and_dont_block_deletions(self):
+        import time
+        from app.inbox_models import InboxReceipt, InboxVersion
+        from app.models import AppConfig
+        from app.services.inbox_worker import PersonalWorker
+        now = int(time.time())
+        cfg = self.settings.model_copy(update={"bot_token": "123456:fixture_only"})
+        async with self.engine.begin() as writer:
+            await writer.run_sync(Base.metadata.create_all)
+        async with self.sessions() as db:
+            db.add(AppConfig(id=1, save_mode="SAVE_FULL", quiet_hours_enabled=False))
+            await db.commit()
+        self.bot.send_message = AsyncMock(return_value={"message_id": 1, "chat": {"type": "private", "id": 42}})
+        worker = PersonalWorker(cfg, self.bot, self.sessions, started=now-1)
+        self.addAsyncCleanup(worker.close)
+        worker.syncing = False
+        worker.music.debounce_seconds = .01
+
+        async def submit(seq, **event):
+            async with self.sessions() as db:
+                await worker.handle_update(db, dict(update_id=seq, **event))
+
+        def song(i):
+            return dict(self.put(str(i), b"bad", message_id=i, name="<private-name>.wav"), date=now)
+
+        with patch.object(ingest.shutil, "disk_usage", return_value=SimpleNamespace(free=0)):
+            await submit(601, message=song(1))
+            await submit(601, message=song(1))
+        self.bot.send_message.assert_awaited_once()
+        self.assertIn("Проверьте место", self.bot.send_message.await_args.args[1])
+        self.assertIsNone(worker.music.task)
+        with patch.object(ingest, "MAX_PENDING_MESSAGES", 0):
+            await submit(602, message=song(2))
+        self.assertIn("Очередь заполнена", worker.music.last_counts)
+        self.bot.send_message.assert_awaited_once()
+        self.bot.get_file.assert_not_called()
+        self.bot.get_business_connection = AsyncMock(return_value={
+            "id": "test", "user": {"id": 42}, "user_chat_id": 42, "is_enabled": True})
+        await submit(603, deleted_business_messages={
+            "business_connection_id": "test", "chat": {"id": 731, "type": "private"}, "message_ids": [99]})
+        async with self.sessions() as db:
+            self.assertIsNotNone(await db.get(InboxReceipt, 603))
+            self.assertEqual(await db.scalar(select(InboxVersion.kind)), "delete")
+        await worker.after_batch(3)
+        self.assertIn("Удалено", self.bot.send_message.await_args.args[1])
+        worker.last_music = 0
+        await submit(604, message=song(3))
+        await asyncio.wait_for(worker.music.task, 10)
+        self.assertIn("Не удалось импортировать: 1", self.bot.send_message.await_args.args[1])
+        self.assertEqual(self.bot.send_message.await_count, 3)
+        for call in self.bot.send_message.await_args_list:
+            self.assertEqual(call.args[0], 42)
+            self.assertNotIn("private-name", call.args[1])
+            self.assertTrue(call.kwargs["protect_content"])
+        self.assertEqual(await self.rows(), [])
+
     async def test_audio_document_tags_fallback_names_and_sha_dedup(self):
         first = self.put("first", name="../folder/first_song.wav", title="Моя песня", performer="Автор")
         added = await self.import_message(first)

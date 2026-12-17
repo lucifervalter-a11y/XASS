@@ -395,6 +395,7 @@ class TelegramMusicIngest:
         self.task: asyncio.Task | None = None
         self.last_enqueued = 0.0
         self.overflow = 0
+        self.last_counts = ""
         self.closed = False
         self.started = False
         self._jobs: dict[str, Attachment] = {}
@@ -474,6 +475,7 @@ class TelegramMusicIngest:
             items = await _blocking(self._read_pending)
         except Exception as exc:
             logger.warning("Telegram music queue recovery failed (%s)", type(exc).__name__)
+            self.last_counts = "Не удалось восстановить очередь музыки. Проверьте хранилище."
             await self.send_summary(self.settings.owner_user_id, "Не удалось восстановить очередь музыки. Файлы библиотеки не изменены; проверьте приватный каталог музыки.")
             return
         for item in items:
@@ -485,7 +487,7 @@ class TelegramMusicIngest:
             self.last_enqueued = time.monotonic()
             self.task = asyncio.create_task(self._run())
 
-    def enqueue(self, message: dict) -> bool:
+    def enqueue(self, message: dict, *, require_slot: bool = False) -> bool:
         item = music_attachment(message, self.settings.owner_user_id)
         if item is None or self.closed:
             return False
@@ -493,6 +495,8 @@ class TelegramMusicIngest:
         if any(key in self.pending_keys for key in keys):
             return True
         if len(self._jobs) >= MAX_PENDING_MESSAGES:
+            if require_slot:
+                raise asyncio.QueueFull("Очередь импорта музыки заполнена")
             self.overflow += 1
         else:
             directory = self._journal_directory()
@@ -609,6 +613,7 @@ class TelegramMusicIngest:
                     self.overflow = 0
                 try:
                     if deferred or result.errors or any(item.receipt_keys()[0] not in self._jobs for item in batch):
+                        self.last_counts = self.counts(result, deferred=deferred)
                         await self.send_summary(batch[0].chat_id, self.summary(result, deferred=deferred))
                 except Exception as exc:
                     logger.warning("Telegram import summary unavailable (%s)", type(exc).__name__)
@@ -620,6 +625,23 @@ class TelegramMusicIngest:
             raise
         except Exception as exc:
             logger.warning("Telegram music batch failed (%s)", type(exc).__name__)
+
+    @staticmethod
+    def counts(result: ImportResult, *, deferred: int = 0) -> str:
+        # Filenames, provider errors and audio tags must never reach the
+        # notification or an automatically displayed lock-screen preview.
+        lines = [f"Добавлено: {len(result.added)} · Уже в библиотеке: {len(result.existing)}"]
+        if result.restored:
+            lines.append(f"Восстановлено копий: {result.restored}")
+        if result.skipped:
+            lines.append(f"Пропущено: {result.skipped}")
+        if result.removed:
+            lines.append(f"Ранее удалено: {result.removed}. Для возврата отправьте заново.")
+        if deferred:
+            lines.append(f"Ждут подключения: {deferred}. Повторю автоматически.")
+        if result.errors:
+            lines.append(f"Не удалось импортировать: {len(result.errors)}. Проверьте формат и размер файла.")
+        return "\n".join(lines)
 
     @staticmethod
     def summary(result: ImportResult, *, deferred: int = 0) -> str:

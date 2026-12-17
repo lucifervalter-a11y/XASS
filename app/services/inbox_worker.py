@@ -21,7 +21,7 @@ from app.services.app_config import get_or_create_app_config, get_muted_chat_ids
 from app.services.heartbeat import is_quiet_hours
 from app.services.inbox_legacy import index_legacy
 from app.services.inbox_media import collect_one, deliver_media
-from app.services.music_ingest import TelegramMusicIngest, music_attachment
+from app.services.music_ingest import IngestError, TelegramMusicIngest, music_attachment
 from app.services.personal_inbox import BUSINESS, Bindings, last_content, number, permitted, preferences, protected
 from app.services.inbox_cards import render as render_card
 
@@ -213,15 +213,16 @@ class PersonalWorker:
     async def music_summary(self, user_id, message):
         if self.syncing or user_id != self.owner or self.last_music > time.monotonic():
             return
+        # Snapshot before awaiting the database: another file can arrive meanwhile.
+        counts = self.music.last_counts or "Проверьте медиатеку."
         async with self.sessions() as session:
             prefs = await preferences(session, self.owner, self.settings)
             cfg = await session.get(AppConfig, 1)
             if not prefs.digests or not cfg or is_quiet_hours(cfg, self.settings):
                 return
         self.last_music = time.monotonic() + 60
-        # Never echo an imported filename on a lock screen.
-        await self.send(user_id, ui.Screen("<b>Музыка</b>\n\nИмпорт обработан. Проверьте медиатеку.",
-                                          [[("Открыть музыку", "music")]]))
+        await self.send(user_id, ui.Screen("<b>Музыка</b>\n\n" + counts,
+                                          [[("Последние треки", "music")]]))
 
     async def send(self, user_id, screen, *, edit=None, silent=True):
         opts = dict(parse_mode="HTML", disable_web_page_preview=True)
@@ -291,6 +292,33 @@ class PersonalWorker:
             return
         who, msg, cb = request
         stamp = number(msg.get("date"))
+        # Direct owner uploads can be pending during a restart, including the
+        # exact startup second. Treat them as data, never as commands. The
+        # journal must exist before committing the poll receipt. Keep the
+        # time window bounded and exclude Business, callbacks and protected media.
+        if (not cb and who == self.owner and stamp and received - 86400 <= stamp <= received + 60
+                and not protected(msg) and music_attachment(msg, self.owner)):
+            try:
+                if not self.music.enqueue(msg, require_slot=True):
+                    raise RuntimeError("Music queue is not available")
+            except (IngestError, OSError, asyncio.QueueFull) as exc:
+                # A full disk/queue must not hold subsequent Business events
+                # hostage at the same polling offset. Record an explicit refusal.
+                self.music.last_counts = (
+                    "Очередь заполнена. Отправьте файл ещё раз после импорта."
+                    if isinstance(exc, asyncio.QueueFull) else
+                    "Не удалось сохранить задание. Проверьте место на сервере и отправьте файл ещё раз.")
+                self.skipped += 1
+                session.add(seen)
+                await session.commit()
+                try:
+                    await self.music_summary(who, "")
+                except TelegramApiError as err:
+                    self.backoff(err)
+                return
+            session.add(seen)
+            await session.commit()
+            return
         if not stamp or stamp <= self.started or stamp > received + 60:
             # Callback has no independent click date. Old panels are intentionally inert.
             self.skipped += 1
@@ -324,12 +352,6 @@ class PersonalWorker:
             return
         if not await permitted(session, who, self.settings):
             self.skipped += 1
-            return
-        if not cb and who == self.owner and not protected(msg) and music_attachment(msg, self.owner):
-            # This method only queues after its own durable journal has been written.
-            self.music.enqueue(msg)
-            session.add(seen)
-            await session.commit()
             return
         if self.backoff_until > time.monotonic():
             self.skipped += 1
@@ -392,7 +414,8 @@ class PersonalWorker:
                                              .order_by(MusicTrack.id.desc()).limit(6))).all()
             titles = [f"♫  {ui.short(t.title)}" + (f" · {ui.short(t.artist, 36)}" if t.artist else "") for t in tracks]
             return ui.Screen("<b>Моя музыка</b>\n\n" + ("\n".join(titles) or "Треков пока нет.") +
-                             "\n\nОтправьте боту аудиофайл или ZIP. Новые треки появятся в медиатеке.",
+                             ("\n\nПоследний импорт\n" + self.music.last_counts if self.music.last_counts else "") +
+                             "\n\nОтправьте боту аудиофайл или ZIP до 20 МБ. Для больших файлов используйте Mini App.",
                              [[("Обновить", "music")], ui.back()])
         if mode in {"pause", "enable", "mute", "unmute", "sound", "silent", "cards", "digest", "restore"}:
             if mode == "pause":
