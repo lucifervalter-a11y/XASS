@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     steps:
-      - name: Never replace a release, tag or previous draft
+      - name: Require the verified package tag and never replace a release or draft
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -29,8 +29,7 @@ jobs:
           trap 'echo "::error::Verification failed at line $LINENO"' ERR
           gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' > "$RUNNER_TEMP/tags"
           if grep -Fxq 'native-test-0.22.0-beta.1' "$RUNNER_TEMP/tags"; then exit 1; fi
-          gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/native-test-0.22.0-beta.1" --jq '.[].ref' > "$RUNNER_TEMP/refs"
-          if grep -Fxq 'refs/tags/native-test-0.22.0-beta.1' "$RUNNER_TEMP/refs"; then exit 1; fi
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/native-test-0.22.0-beta.1" --jq .object.sha)" = "$PACKAGE_SHA"
 
   prepare:
     needs: guard
@@ -153,20 +152,30 @@ jobs:
           sha256sum "${files[@]}" | LC_ALL=C sort > "$RUNNER_TEMP/local"
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/preview/xass-0.22.0" --jq .object.sha)" = "$GITHUB_SHA"
           echo "::notice::All local beta file checks passed, staging the single preview"
-          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$PACKAGE_SHA" --prerelease --latest=false --draft \
-            --title "XASS 0.22.0 · Бета 1 — Windows, iOS, Android, macOS и Linux" \
-            --notes-file INSTALL-RU.md "${files[@]}"
-          echo "::notice::Staged an unpublished preview. Verifying all ten upload digests"
-          id="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -er --arg tag "$TAG" --arg rev "$PACKAGE_SHA" \
-            '[.[] | select(.draft and .prerelease and .tag_name==$tag and .target_commitish==$rev)] |
-             if length==1 then .[0].id else error("Unique beta draft not found") end')"
+          repo="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$repo/git/ref/tags/$TAG" --jq .object.sha)" = "$PACKAGE_SHA"
+          request="$RUNNER_TEMP/preview.json"
+          jq -n --arg rev "$PACKAGE_SHA" --arg tag "$TAG" --rawfile notes INSTALL-RU.md \
+            '{tag_name:$tag, target_commitish:$rev, draft:true, prerelease:true, make_latest:"false",
+              name:"XASS 0.22.0 · Бета 1 — Windows, iOS, Android, macOS и Linux", body:$notes}' > "$request"
+          if ! gh api --method POST "$repo/releases" --input "$request" > "$RUNNER_TEMP/draft.json" 2>"$RUNNER_TEMP/status"; then
+            code="$(grep -oE 'HTTP [0-9]{3}' "$RUNNER_TEMP/status" | head -1 || true)"
+            echo "::error::Creating a new draft failed: ${code:-unknown status}"
+            exit 1
+          fi
+          id="$(jq -er --arg tag "$TAG" --arg rev "$PACKAGE_SHA" \
+            'select(.draft and .prerelease and .tag_name==$tag and .target_commitish==$rev and (.assets|length)==0) | .id' "$RUNNER_TEMP/draft.json")"
           [[ "$id" =~ ^[0-9]+$ ]]
-          endpoint="repos/$GITHUB_REPOSITORY/releases/$id"
+          endpoint="$repo/releases/$id"
+          echo "::notice::Verified the unpublished preview for the existing tag"
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" "${files[@]}"
+          echo "::notice::Staged an unpublished preview. Verifying all ten upload digests"
           gh api "$endpoint" | jq -e --arg rev "$PACKAGE_SHA" --arg tag "$TAG" \
             '.draft and .prerelease and .tag_name==$tag and .target_commitish==$rev and (.assets|length)==10 and all(.assets[]; .state=="uploaded" and .size>0)' >/dev/null
           gh api "$endpoint" | jq -r '.assets[] | ((.digest|ltrimstr("sha256:")) + "  " + .name)' | LC_ALL=C sort > "$RUNNER_TEMP/remote"
           diff -u "$RUNNER_TEMP/local" "$RUNNER_TEMP/remote"
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/preview/xass-0.22.0" --jq .object.sha)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/native-test-0.22.0-beta.1" --jq .object.sha)" = "$PACKAGE_SHA"
           echo "::notice::Remote hashes verified. Publishing as a prerelease only"
           gh api -X PATCH "$endpoint" -F draft=false -F prerelease=true -f make_latest=false \
             | jq -e '.draft==false and .prerelease and (.assets|length)==10'
