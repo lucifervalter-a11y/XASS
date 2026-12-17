@@ -10,7 +10,7 @@ import math
 from typing import Any
 
 from app.music_models import MusicEnrichment
-from app.services.synced_lyrics import from_existing, from_transcription
+from app.services.synced_lyrics import from_existing, from_transcription, match_measured_text
 from app.services.transcription_queue import done_result
 
 
@@ -69,6 +69,7 @@ def select_stored_lyrics(record: MusicEnrichment | None, transcription: dict | N
     enrichment = ((record.result or {}).get("lyrics") if record and not record.dismissed
                   and isinstance(record.result, dict) else None)
     automatic = from_transcription(transcription)
+    reference = owner
     if automatic and isinstance(owner, dict) and owner.get("source") == "on_device_transcription":
         owner = None
     plain = None
@@ -77,7 +78,9 @@ def select_stored_lyrics(record: MusicEnrichment | None, transcription: dict | N
         if found and found.get("synced"):
             return render_lyrics(found)
         plain = plain or found
-    return render_lyrics(automatic or plain)
+    if automatic:
+        return render_lyrics(match_measured_text(automatic, owner=reference, catalog=enrichment))
+    return render_lyrics(plain)
 
 
 async def stored_agent_presentation(session, track) -> dict[str, Any]:

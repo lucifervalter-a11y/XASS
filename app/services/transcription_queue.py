@@ -538,8 +538,11 @@ def as_owner_lyrics(result: dict) -> dict:
     lines = [{"time": row["start"], "start": row["start"], "end": row["end"],
               "pause_before": row.get("pause_before", 0.0), "text": row["text"]}
              for row in result.get("lines") or []]
-    return {"text": "\n".join(row["text"] for row in lines), "lines": lines, "synced": bool(lines),
-            "source": "pc_transcription", "status": "transcribed", "automatic": True}
+    value = {"text": "\n".join(row["text"] for row in lines), "lines": lines, "synced": bool(lines),
+             "source": "pc_transcription", "status": "transcribed", "automatic": True}
+    if "aligned_text_source" in result:
+        value["aligned_text_source"] = result["aligned_text_source"]
+    return value
 
 
 # ---------------------------------------------------------------- worker protocol

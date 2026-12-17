@@ -15,6 +15,7 @@ import logging
 import os
 import re
 import time
+import unicodedata
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -325,6 +326,8 @@ def public(value: dict, track_id: int) -> dict:
            "source": value.get("source") or "none", "lines": value.get("lines") or [], "text": value.get("text") or ""}
     if out["source"] == "pc_transcription":
         out.update(automatic=True, label=PC_TRANSCRIPTION_LABEL)
+        if value.get("aligned_text_source") in ("owner", "embedded", "catalog"):
+            out["aligned_text_source"] = value["aligned_text_source"]
     return out
 
 
@@ -339,6 +342,74 @@ def from_transcription(value: dict | None) -> dict | None:
             "source": "pc_transcription"}
 
 
+def _words(text: str) -> list[str]:
+    return re.findall(r"[^\W_]+", unicodedata.normalize("NFC", text).casefold().replace("ё", "е"))
+
+
+def _measured_lines(heard: list[dict], text: str) -> list[dict] | None:
+    """Use only PC-measured edges. No interpolation, subtitle prompts or fuzzy time guesses.
+
+    Word boundaries may differ from punctuation and a reference line may span
+    several short PC segments. Splitting one measured segment into multiple
+    lines would invent a timestamp. Reject the entire fit instead, including
+    extra/missing repetitions, overlaps and merges across instrumental gaps.
+    """
+    if not text or len(text) > 64000 or len(heard) > MAX_LINES:
+        return None
+    cursor = 0
+    last_end = 0.0
+    aligned = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        if len(line) > 500 or re.match(r"^\[\d{1,3}:\d\d", line):
+            return None
+        wanted = _words(line)
+        if not wanted or cursor >= len(heard):
+            return None
+        offset = 0
+        previous = last_end
+        while offset < len(wanted):
+            if cursor >= len(heard):
+                return None
+            part = heard[cursor]
+            start, end = part.get("start"), part.get("end")
+            if not all(type(t) in (float, int) and 0 <= t <= 86400 for t in (start, end)):
+                return None
+            if end <= start or start < last_end or (offset and start - last_end > .9):
+                return None
+            if not offset:
+                first = start
+            words = _words(str(part.get("text") or ""))
+            if not words or words != wanted[offset:offset + len(words)]:
+                return None
+            offset += len(words)
+            last_end = end
+            cursor += 1
+        aligned.append({"start": first, "end": last_end, "text": line,
+                        "pause_before": round(first - previous, 3)})
+    return aligned if aligned and cursor == len(heard) else None
+
+
+def match_measured_text(automatic: dict, *, owner=None, embedded=None, catalog=None, cached=None) -> dict:
+    """A read-only projection of a finished job. Never alter stored words, tags or the catalog."""
+    for candidate, source in ((owner, "owner"), (embedded, "embedded"),
+                              (catalog, "catalog"), (cached, "catalog")):
+        if not isinstance(candidate, dict) or candidate.get("disabled") or candidate.get("synced"):
+            continue
+        if candidate.get("lines") or candidate.get("status") == "instrumental":
+            continue
+        text = candidate.get("text")
+        if not isinstance(text, str):
+            continue
+        lines = _measured_lines(automatic["lines"], text)
+        if lines:
+            return {**automatic, "text": "\n".join(row["text"] for row in lines),
+                    "lines": lines, "aligned_text_source": source}
+    return automatic
+
+
 async def resolve(track, *, owner: dict | None, embedded: dict | None, enrichment: dict | None,
                   cache: LyricsCache, client: LrclibClient, refresh: bool = False,
                   transcription: dict | None = None) -> dict:
@@ -349,6 +420,7 @@ async def resolve(track, *, owner: dict | None, embedded: dict | None, enrichmen
     """
     duration = float(getattr(track, "duration", 0) or 0)
     automatic = from_transcription(transcription)
+    reference = owner
     if automatic and isinstance(owner, dict) and owner.get("source") == "on_device_transcription":
         owner = None
     plain = None
@@ -371,7 +443,9 @@ async def resolve(track, *, owner: dict | None, embedded: dict | None, enrichmen
     # A finished transcription is real vocal text. An "instrumental" catalog
     # flag must not hide it, and neither must unsynced filler.
     if automatic:
-        return public(automatic, track.id)
+        measured = match_measured_text(automatic, owner=reference, embedded=embedded,
+                                       catalog=enrichment, cached=cached)
+        return public(measured, track.id)
     if cached.get("status") == "instrumental":
         return public(cached, track.id)
     if plain:

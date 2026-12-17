@@ -629,25 +629,32 @@ def build_router(settings, require_owner, public_origin):
         owner = record.owner_lyrics if record and isinstance(record.owner_lyrics, dict) else None
         from app.music_enrichment_api import lyrics_companions, with_aligned_lyrics_companions
         companions = lyrics_companions(record)
-        # The owner's saved transcript stays until they switch the source to
-        # the catalog. Unsynced file tags do not: they used to hide both the
-        # catalog text and a finished PC transcription.
+        from app.services.transcription_queue import as_owner_lyrics, done_result, now_utc, queue_pc_if_no_lyrics
+        from app.services.synced_lyrics import match_measured_text
+        transcription = await done_result(session, track_id)
+        # Match /timed-lyrics: only the phone's automatic fallback yields
+        # to a completed PC job. Never write back a projected transcript.
         if owner and not owner.get("disabled") and str(owner.get("text") or "").strip():
-            return {"ok": True, "lyrics": with_aligned_lyrics_companions(owner, companions)}
+            if not transcription or (owner.get("synced") and owner.get("source") != "on_device_transcription"):
+                return {"ok": True, "lyrics": with_aligned_lyrics_companions(owner, companions)}
         embedded = await asyncio.to_thread(embedded_lyrics, root, track)
         if embedded.get("synced") and embedded.get("text"):
-            return {"ok": True, "lyrics": embedded}
-        from app.music_enrichment_api import enrich_saved_track
-        from app.services.transcription_queue import as_owner_lyrics, done_result, now_utc, queue_pc_if_no_lyrics
-        transcription = await done_result(session, track_id)
-        result = await enrich_saved_track(session, track_id)
+            return {"ok": True, "lyrics": with_aligned_lyrics_companions(embedded, companions)}
+        if transcription and owner and not owner.get("disabled") and owner.get("text"):
+            # A saved draft used to require no network request. Keep this
+            # path local even when a PC has measured its timing.
+            stored = record.result if not record.dismissed and isinstance(record.result, dict) else {}
+            result = {"enrichment": stored, "track": track_json(track)}
+        else:
+            from app.music_enrichment_api import enrich_saved_track
+            result = await enrich_saved_track(session, track_id)
         raw = result["enrichment"].get("lyrics")
         value = dict(raw) if isinstance(raw, dict) else {}
         if "text" not in value:
             value = {**empty_lyrics(), **value}
         if transcription and not value.get("synced"):
-            # Synced catalog text stays. Anything else yields to the PC transcription.
-            value = as_owner_lyrics(transcription)
+            measured = match_measured_text(transcription, owner=owner, embedded=embedded, catalog=value)
+            value = as_owner_lyrics(measured)
         elif not str(value.get("text") or "").strip() and embedded.get("text"):
             value = embedded
         value.setdefault("status", result["enrichment"].get("lookup_status") or result["enrichment"].get("status", "not_found"))

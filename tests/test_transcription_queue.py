@@ -664,6 +664,43 @@ class TranscriptionApiTests(test_music_api.MusicApiTests):
         self.assertEqual(job["lyrics_reference_source"], "owner")
         self.assertTrue(job["lyrics_reference_only"])
 
+    async def test_plain_lyrics_take_measured_pc_intervals_across_all_players(self):
+        track = await self.upload()
+        root = f"/api/mini/music/tracks/{track['id']}"
+        original = "Снова зажёгся свет!\nЯ открываю окно."
+        await self.request("PUT", root + "/lyrics", json={"source": "on_device_transcription", "text": original})
+        companion = "First line\nSecond line"
+        self.assertEqual((await self.request("PUT", root + "/lyrics/companions",
+                                              json={"translation": companion})).status_code, 200)
+        created = await self.request("POST", root + "/transcription", json={"force": True})
+        self.assertEqual(created.status_code, 200)
+        job = (await self.request("POST", "/agent/transcription/poll", headers=self.agent, json=self.poll_body())).json()["job"]
+        self.assertEqual(job["lyrics_reference"], original)
+        raw = [{"start": .1, "end": .6, "text": "снова"},
+               {"start": .7, "end": 1.4, "text": "зажегся свет"},
+               {"start": 3.5, "end": 4.7, "text": "я открываю окно"}]
+        done = await self.request("POST", f"/agent/transcription/jobs/{job['id']}/complete",
+                                  headers=self.agent, json={"lines": raw})
+        self.assertEqual(done.json()["state"], "done")
+        with await self.no_catalog():
+            for kind in ("/timed-lyrics", "/lyrics"):
+                value = (await self.request("GET", root + kind)).json()["lyrics"]
+                self.assertEqual(value["text"], original)
+                self.assertTrue(value["synced"] and value["automatic"])
+                self.assertEqual(value["source"], "pc_transcription")
+                self.assertEqual(value["aligned_text_source"], "owner")
+                self.assertEqual([(i["start"], i["end"], i["pause_before"]) for i in value["lines"]],
+                                 [(.1, 1.4, .1), (3.5, 4.7, 2.1)])
+                self.assertEqual([i["translation"] for i in value["lines"]], companion.splitlines())
+        from app.services.music_agent_presentation import stored_agent_presentation
+        async with self.sessions() as session:
+            stored = await session.get(MusicTrack, track["id"])
+            view = await stored_agent_presentation(session, stored)
+            self.assertEqual(view["lyrics"], "[00:00.10]Снова зажёгся свет!\n[00:03.50]Я открываю окно.")
+            self.assertEqual((await session.get(MusicEnrichment, track["id"])).owner_lyrics["text"], original)
+            heard = await tq.done_result(session, track["id"])
+            self.assertEqual([row["text"] for row in heard["lines"]], [row["text"] for row in raw])
+
     async def test_worker_failure_and_busy_worker_reporting(self):
         track = await self.upload()
         with await self.no_catalog():
