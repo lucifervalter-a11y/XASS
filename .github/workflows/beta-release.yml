@@ -28,9 +28,13 @@ jobs:
   windows:
     needs: guard
     uses: ./.github/workflows/windows-channel-release.yml
+    with:
+      release_bundle: true
   apple:
     needs: guard
     uses: ./.github/workflows/apple-preview.yml
+    with:
+      release_bundle: true
   mobile_and_linux:
     needs: guard
     uses: ./.github/workflows/studio-preview.yml
