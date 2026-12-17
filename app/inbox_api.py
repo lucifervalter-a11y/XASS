@@ -130,13 +130,13 @@ def build_router(settings, require_owner, proof):
                 result["events"][event] = version.at
                 if event == "delete":
                     can_replay = bool(await delivery.active_deletion(session, user, owner(), version.id))
-                    reason = ui.deletion_notice(version, prefs, quiet and not deliver_quiet)
+                    category, reason = ui.deletion_status(version, prefs, quiet and not deliver_quiet)
                     if not can_replay and not version.notice_state:
-                        reason = "прежняя привязка отключена"
+                        category, reason = "disconnected", "прежняя привязка отключена"
                     elif cfg and is_chat_muted(cfg, item.chat_id) and not version.notice_state:
-                        reason = "для этого диалога уведомления отключены"
+                        category, reason = "chat_muted", "для этого диалога уведомления отключены"
                     source = await last_content(session, item)
-                    result["last"] = dict(reason=reason, state=version.notice_state,
+                    result["last"] = dict(reason=reason, category=category, state=version.notice_state,
                                           content=ui.content_status(source), has_text=bool(source and source.body),
                                           version=version.id if can_replay else None)
         return result

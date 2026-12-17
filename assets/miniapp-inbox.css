@@ -68,6 +68,13 @@ body.xi-open { overflow:hidden!important }
 #personalInbox .xi-note,#personalInbox .xi-alert {color:#acaeb9;margin:9px 10px 16px;font-size:14px;white-space:pre-line}
 #personalInbox .xi-alert {margin:6px 22px 10px;color:#ffa084}
 #personalInbox .xi-action {display:block;width:100%;padding-block:12px}
+#personalInbox .xi-report{background:#202025;border-radius:20px;padding:0 15px;margin-top:12px}
+#personalInbox .xi-report summary{cursor:pointer;color:#81c1ff;font-weight:600;line-height:1.35;padding:15px 0}
+#personalInbox .xi-report .xi-note{margin:0 0 12px}
+#personalInbox .xi-report .xi-note:last-child:not(:empty){padding-bottom:14px}
+#personalInbox .xi-report-text{display:block;width:100%;border:1px solid #ffffff24;background:#14141a;
+ color:#f0f0f5;font:16px/1.36 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+ padding:12px;border-radius:13px;resize:vertical;min-height:110px;user-select:text;-webkit-user-select:text}
 #personalInbox .xi-danger,#personalInbox .xi-deleted {color:#ff827a}
 #personalInbox .xi-search {display:block;width:100%;border-radius:13px;color:white;font:inherit;
  background:#222329;padding:12px 14px;margin:10px 0;border:none}

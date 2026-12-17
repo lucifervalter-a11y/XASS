@@ -138,31 +138,35 @@ def content_status(prev):
     return "Пришёл только номер, исходника нет"
 
 
-def deletion_notice(version, prefs, quiet):
+def deletion_status(version, prefs, quiet) -> tuple[str, str]:
     """A reserved send or 'later' is not proof of delivery or reading."""
     if not version.notify:
-        return "уведомление не назначено (настройки чата или архива)"
+        return "disabled", "уведомление не назначено (настройки чата или архива)"
     if version.id <= prefs.read_id:
-        return "отмечено просмотренным в архиве"
+        return "read", "отмечено просмотренным в архиве"
     if version.id <= prefs.offered_id:
         state = getattr(version, "notice_state", "")
         if state in {"card", "quiet_card", "digest", "quiet_digest"}:
             kind = "карточку" if state.endswith("card") else "сводку"
-            return f"Telegram принял {kind}" + (" без звука" if state.startswith("quiet_") else "") + "; это не отметка о прочтении"
+            return state, f"Telegram принял {kind}" + (" без звука" if state.startswith("quiet_") else "") + "; это не отметка о прочтении"
         if state == "refused":
-            return "Telegram отклонил отправку. Проверьте блокировку бота и /new"
+            return "refused", "Telegram отклонил отправку. Проверьте блокировку бота и /new"
         if state == "unknown":
-            return "доставка не подтверждена; повтора не будет, доступно в /new"
-        return "повтора не будет, доступно в /new"
+            return "unknown", "доставка не подтверждена; повтора не будет, доступно в /new"
+        return "offered", "повтора не будет, доступно в /new"
     if not prefs.enabled or prefs.erasure_requested_at:
-        return "архив на паузе"
+        return "paused", "архив на паузе"
     if not prefs.digests:
-        return "только по запросу"
+        return "manual", "только по запросу"
     if prefs.notice_retry_at > int(time.time()):
-        return "Telegram попросил подождать, запланирован повтор"
+        return "retry", "Telegram попросил подождать, запланирован повтор"
     if quiet:
-        return "ждёт окончания тихих часов"
-    return "ожидает следующей отправки"
+        return "deferred", "ждёт окончания тихих часов"
+    return "pending", "ожидает следующей отправки"
+
+
+def deletion_notice(version, prefs, quiet):
+    return deletion_status(version, prefs, quiet)[1]
 
 
 async def diagnostics(session, prefs, settings, *, check=None):

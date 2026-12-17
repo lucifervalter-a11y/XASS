@@ -209,6 +209,123 @@ test('Owner opens inbox settings once. A verified guest only gets the private ar
   assert.deepEqual(secondary.views,[]);
 });
 
+function reportHarness(){
+  const source=fs.readFileSync(path.join(root,'assets/miniapp-inbox.js'),'utf8');
+  const start=source.indexOf('  const phases =');
+  const end=source.indexOf('  const objects =',start);
+  assert.ok(start>0&&end>start);
+  const scope=vm.createContext({});
+  vm.runInContext(source.slice(start,end),scope);
+  assert.equal(typeof scope.deliveryReport,'function');
+  return scope.deliveryReport;
+}
+
+test('Personal delivery report preview is explicit, clipboard refusal selects only the report',async()=>{
+  const source=fs.readFileSync(path.join(root,'assets/miniapp-inbox.js'),'utf8');
+  const controls=[], copies=[];
+  const E=(tag,cls,label)=>{const node={tag,className:cls,textContent:label||'',isConnected:true,
+    append(){},setAttribute(){},focus(){this.focused=true;},select(){this.selected=true;}};
+    controls.push(node);return node;};
+  const button=(label,action)=>Object.assign(E('button','',label),{action});
+  const scope=vm.createContext({E,button,X:()=>({copyText:async text=>{copies.push(text);return copies.length===1;}}),
+    deliveryReport:reportHarness()});
+  vm.runInContext(source.slice(source.indexOf('  function reportPanel('),source.indexOf('  function settings(')),scope);
+  scope.reportPanel(E('div'),{worker:'online',events:{},last:{reason:'sensitive'}},false);
+  const preview=controls.find(n=>n.tag==='textarea'), copy=controls.find(n=>n.tag==='button');
+  const message=controls.find(n=>n.role==='status');
+  assert.equal(controls.find(n=>n.tag==='details').open,false);
+  assert.equal(preview.readOnly,true);
+  assert.match(preview.value,/На связи/);
+  assert.doesNotMatch(preview.value,/sensitive/);
+  assert.equal(copies.length,0);
+  const expected=preview.value;
+  preview.value='injected data';
+  await copy.action();
+  assert.equal(message.textContent,'Отчёт скопирован');
+  await copy.action();
+  assert.equal(preview.focused,true);
+  assert.equal(preview.selected,true);
+  assert.match(message.textContent,/вручную/);
+  assert.equal(preview.value,expected);
+  assert.deepEqual(copies,[expected,expected]);
+});
+
+test('Personal delivery report uses a fixed local vocabulary and never includes messages, ids, keys or dates',()=>{
+  const report=reportHarness();
+  const sensitive='private-label#1234555';
+  const base={enabled:true,connected:true,digests:true,cards:true,sound:true,
+    worker:'online',mode:'SAVE_FULL',lag:78,quiet:true,quiet_silent:false,owner:true,
+    events:{create:1766011200,edit:1766011300,delete:1766011400},
+    last:{has_text:true,state:'quiet_card',version:998712,content:sensitive,reason:sensitive},
+    request:{kind:'test',state:'sent',at:1817292275,body:sensitive,version:234588},
+    token:sensitive,name:sensitive,id:984323,server:'https://private.invalid'};
+  const body=report(base);
+  assert.match(body,/На связи/);
+  assert.match(body,/без звука/);
+  assert.match(body,/Тест: Telegram принял карточку/);
+  assert.match(body,/отложено/);
+  assert.doesNotMatch(body,/private|998712|17660|18172|984323|234588|https:|#/);
+  assert.equal(body,report({...base,owner:false,events:{create:1,edit:2,delete:3},
+    request:{kind:'test',state:'sent'},last:{has_text:true,state:'quiet_card'}}));
+  const unknown=report({...base,worker:sensitive,lag:998712,mode:sensitive,
+    last:{state:sensitive,reason:sensitive,content:sensitive},
+    request:{state:'__proto__',kind:'constructor',at:998712}});
+  assert.doesNotMatch(unknown,/private|998712|object Object|constructor|function|https:|#/);
+  assert.match(unknown,/Нет отчёта/);
+});
+
+test('Personal delivery report distinguishes archive only, quiet sound and rejected receipt',()=>{
+  const report=reportHarness();
+  const base={worker:'online',mode:'SAVE_BASIC',enabled:true,connected:true,events:{},
+    digests:true,cards:false,sound:false,quiet:true,quiet_silent:true};
+  assert.match(report(base),/сводки/);
+  assert.match(report(base),/Тихие часы: без звука/);
+  assert.match(report({...base,digests:false}),/только по запросу/);
+  assert.match(report({...base,connected:false}),/нет привязки/);
+  assert.match(report({...base,enabled:false}),/на паузе/);
+  assert.match(report({...base,last:{state:'refused'}}),/отклонено/);
+  assert.match(report({...base,request:{kind:'binding',state:'unconfirmed'}}),/не подтвердил привязку/);
+  assert.match(report({...base,last:{state:'',category:'chat_muted'}}),/отключено для диалога/);
+  assert.match(report({...base,last:{state:'',category:'deferred'}}),/ждёт окончания тихих часов/);
+  assert.match(report({...base,last:{state:'',category:'manual'}}),/только по запросу/);
+  assert.match(report({...base,last:{state:'unknown'}}),/не подтверждено/);
+  assert.match(report({...base,last:{state:'retry'}}),/повтор запланирован/);
+});
+
+test('Inbox cooldown updates locally, survives delayed timers and never enables a button early',()=>{
+  const source=fs.readFileSync(path.join(root,'assets/miniapp-inbox.js'),'utf8');
+  const functions=source.slice(source.indexOf('  function viewSignature('),source.indexOf('  function field('));
+  let now=100,pending=null;
+  const wait={isConnected:true,textContent:''};
+  const context=vm.createContext({document:{hidden:false},root:{querySelector:s=>s==='.xi-wait'?wait:null},
+    performance:{now:()=>now},setTimeout:(fn,delay)=>{assert.equal(delay,1000);pending=fn;return fn;},
+    clearTimeout:fn=>{if(fn===pending)pending=null;}});
+  vm.runInContext(functions,context);
+  const tick=elapsed=>{now+=elapsed;const fn=pending;pending=null;fn();};
+  const a={request:{state:'sent',cooldown:5}};
+  context.countdown(a);
+  tick(1020);
+  assert.match(wait.textContent,/4 с/);
+  tick(2100);
+  assert.match(wait.textContent,/2 с/);
+  tick(2500);
+  assert.match(wait.textContent,/Проверяем/);
+  assert.equal(pending,null);
+  assert.equal(a.request.cooldown,5);
+  context.countdown(a);
+  context.countdown({request:{state:'sending',cooldown:5}});
+  assert.equal(pending,null);
+  context.countdown(a);
+  context.document.hidden=true;
+  tick(1000);
+  assert.equal(pending,null);
+  context.document.hidden=false;
+  context.countdown(a);
+  wait.isConnected=false;
+  tick(1000);
+  assert.equal(pending,null);
+});
+
 test('Inbox clocks never replace pending buttons; completion, lock expiry and new deletions do',()=>{
   const inboxSource=fs.readFileSync(path.join(root,'assets/miniapp-inbox.js'),'utf8');
   const functions=inboxSource.slice(inboxSource.indexOf('  function viewSignature('),inboxSource.indexOf('  function field('));
@@ -463,10 +580,10 @@ test('inline and external application scripts are syntactically valid', () => {
 test('shell cache includes the security-updated control client and current music assets', async () => {
   const h = workerHarness();
   await h.install();
-  assert.deepEqual(await h.caches.keys(), ['xass-shell-v22-music-5']);
+  assert.deepEqual(await h.caches.keys(), ['xass-shell-v22-inbox-6']);
   const studio = ['archive.css','archive.js','studio.css','studio.js','inbox.css','inbox.js','pair.js','xaips.js','channel.js','transfer.js','link.js','screen.js','models.js','presentation.js'];
   for (const asset of studio) {
-    const version=asset.startsWith('inbox.')?'0225':['presentation.js','studio.css'].includes(asset)?'0226':/^(pair|studio|channel|link|xaips)\./.test(asset)?'0223':asset.startsWith('archive.')?'0221':'0220';
+    const version=asset.startsWith('inbox.')?'0227':['presentation.js','studio.css'].includes(asset)?'0226':/^(pair|studio|channel|link|xaips)\./.test(asset)?'0223':asset.startsWith('archive.')?'0221':'0220';
     const url = '/assets/miniapp-' + asset + '?v=' + version;
     assert(pageSource.includes('"' + url + '"'), 'studio asset not linked: ' + asset);
     assert.equal(await (await h.caches.match(url)).text(), 'cached:' + url);

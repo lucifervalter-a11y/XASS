@@ -17,7 +17,7 @@
 <link rel="stylesheet" href="/assets/miniapp-hermes.css?v=0171">
 <link rel="stylesheet" href="/assets/miniapp-themes.css?v=0170">
 <link rel="stylesheet" href="/assets/miniapp-studio.css?v=0226">
-<link rel="stylesheet" href="/assets/miniapp-inbox.css?v=0225">
+<link rel="stylesheet" href="/assets/miniapp-inbox.css?v=0227">
 <link rel="stylesheet" href="/assets/miniapp-archive.css?v=0221">
 <script>
 (function(){try{var t=localStorage.getItem('xass_theme')||'cyber';document.documentElement.setAttribute('data-theme',t);var a=localStorage.getItem('xass_accent');if(a&&/^#[0-9a-f]{6}$/i.test(a)){document.documentElement.style.setProperty('--user-accent',a);document.documentElement.style.setProperty('--user-accent-soft',a+'d0');document.documentElement.style.setProperty('--user-accent-glow','0 0 24px '+a+'66');}}catch(e){}})();
@@ -451,7 +451,7 @@
  <button class="tab" data-view="weather"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M7 17h10a4 4 0 0 0 0-8 6 6 0 0 0-11-1A4.5 4.5 0 0 0 7 17Z"/></svg>Погода</button>
 </div></nav>
 <section id="personalInbox" role="dialog" aria-modal="true" aria-label="Личный архив" hidden></section>
-<script src="/assets/miniapp-inbox.js?v=0225"></script>
+<script src="/assets/miniapp-inbox.js?v=0227"></script>
 <script>
 (()=>{'use strict';
 const $=id=>document.getElementById(id), tg=window.Telegram?.WebApp, initData=tg?.initData||new URLSearchParams(location.hash.slice(1)).get('tgWebAppData')||'', demo=new URLSearchParams(location.search).get('demo')==='1';

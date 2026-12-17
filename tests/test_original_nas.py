@@ -579,6 +579,28 @@ class OriginalTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("только номер", args[1])
         self.assertNotIn("Карточка автора", args[1])
 
+    async def test_inbox_reports_why_a_new_notification_did_not_go_out(self):
+        web = await self.inbox_gateway()
+        p = "/api/mini/inbox/"
+        await self.worker.after_batch(0)
+        await self.send_change()
+        async def category(expected):
+            result = await web.get(p+"status")
+            self.assertEqual(result.status_code, 200)
+            self.assertEqual(result.json()["last"]["category"], expected)
+            self.assertNotIn("Карточка автора", result.text)
+            self.assertNotIn("777", result.json()["last"]["reason"])
+        await category("pending")
+        with patch("app.inbox_api.is_quiet_hours", return_value=True):
+            await category("deferred")
+        with patch("app.inbox_api.is_chat_muted", return_value=True):
+            await category("chat_muted")
+        self.assertEqual((await web.post(p+"settings",json={"action":"mute"})).status_code, 200)
+        await category("manual")
+        await self.send_change(start=130, mid=71)
+        await category("disabled")
+        self.api.send_message.assert_not_called()
+
     async def test_inbox_web_quiet_opt_in_and_bad_ack(self):
         from app.services.inbox_delivery import process_one
         web = await self.inbox_gateway()

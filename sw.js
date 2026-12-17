@@ -1,4 +1,4 @@
-const CACHE = 'xass-shell-v22-music-5';
+const CACHE = 'xass-shell-v22-inbox-6';
 const OFFLINE = '/offline.html';
 const SHELL = [
   OFFLINE,
@@ -9,8 +9,8 @@ const SHELL = [
   '/assets/miniapp-hermes.css?v=0171',
   '/assets/miniapp-hermes.js?v=0171',
   '/assets/miniapp-studio.css?v=0226',
-  '/assets/miniapp-inbox.css?v=0225',
-  '/assets/miniapp-inbox.js?v=0225',
+  '/assets/miniapp-inbox.css?v=0227',
+  '/assets/miniapp-inbox.js?v=0227',
   '/assets/miniapp-pair.js?v=0223',
   '/assets/miniapp-archive.css?v=0221',
   '/assets/miniapp-archive.js?v=0221',

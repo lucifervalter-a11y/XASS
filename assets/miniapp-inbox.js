@@ -30,11 +30,47 @@
     missing:'Нет привязки', confirmed:'Привязка подтверждена Telegram',
     unconfirmed:'Telegram не подтвердил привязку', unavailable:'Проверка временно недоступна'
   };
+  const modes={SAVE_FULL:'Текст и файлы',SAVE_BASIC:'Текст',SAVE_PRIVATE_ONLY:'Личные чаты'};
+  const requests={test:'Тест',replay:'Повтор',binding:'Привязка'};
+  // A report is an allowlist, not a redacted status dump. Do not copy raw free
+  // text, version IDs, dates, URLs, account data or new backend fields.
+  function deliveryReport(st){
+    const fixed=(table,key,other)=>typeof key==='string' && Object.hasOwn(table,key)?table[key]:other;
+    const age=Number.isInteger(st.lag)&&st.lag>=0
+      ?st.lag<15?' <15 с':st.lag<60?' <1 мин':st.lag<180?' <3 мин':' ≥3 мин':'';
+    const last=st.last, task=st.request;
+    const notices={
+      card:'карточка принята',quiet_card:'карточка принята без звука',
+      digest:'сводка принята',quiet_digest:'сводка принята без звука',
+      refused:'отклонено Telegram', unknown:'не подтверждено', retry:'повтор запланирован',
+      disabled:'не назначено',read:'отмечено просмотренным',offered:'без повтора',
+      paused:'архив на паузе',manual:'только по запросу',deferred:'ждёт окончания тихих часов',
+      pending:'ожидает отправки',chat_muted:'отключено для диалога',disconnected:'прежняя привязка отключена'
+    };
+    const mode=!st.enabled?'на паузе':fixed(modes,st.mode,'неактивно');
+    const notification=!st.digests?'только по запросу':
+      (st.cards?'карточки':'сводки')+(st.sound?' со звуком':' без звука');
+    const quiet=!st.quiet?'не действуют':st.quiet_silent?'без звука':'отложено';
+    const seen=k=>Number.isSafeInteger(st.events?.[k])&&st.events[k]>0?'есть':'нет';
+    const rows=[
+      'XASS · Доставка Telegram · 0.22',
+      'Бот: '+fixed(phases,st.worker,'Нет отчёта')+age,
+      'Business: '+(st.connected?'есть привязка':'нет привязки'),
+      'Архив: '+mode, 'Уведомления: '+notification, 'Тихие часы: '+quiet,
+    ];
+    if(st.enabled){
+      rows.push('Получено: сообщение — '+seen('create')+', правка — '+seen('edit')+', удаление — '+seen('delete'));
+      if(last) rows.push('Последнее удаление: '+fixed(notices,last.category||last.state,'нет данных')+
+        (last.has_text?' · с текстом':' · без текста'));
+    }
+    if(task) rows.push(fixed(requests,task.kind,'Запрос')+': '+fixed(outcomes,task.state,'Нет ответа'));
+    return rows.join('\n');
+  }
   const objects = new Set();
   let dialogFilter='',dialogScroll=0,debounce;
   let restricted=false, seq=0, refresh, focus, current, page, chat, deleted=false, busy=false;
   function clear(){
-    seq++; clearTimeout(refresh);clearTimeout(debounce);
+    seq++; clearTimeout(refresh);clearTimeout(debounce);clearTimeout(ticker);
     objects.forEach(url=>URL.revokeObjectURL(url)); objects.clear();
     root.replaceChildren();
   }
@@ -114,6 +150,23 @@
     const cooldown=root.querySelector('.xi-wait');
     if(cooldown)cooldown.textContent=cooldownText(st.request);
   }
+  // Count down locally. Only a fresh server status can unlock an action.
+  let ticker;
+  function countdown(st){
+    clearTimeout(ticker);
+    const task=st.request;
+    if(!cooldownText(task)||!Number.isSafeInteger(task.cooldown))return;
+    const node=root.querySelector('.xi-wait');
+    if(!node)return;
+    const until=performance.now()+task.cooldown*1000;
+    const tick=()=>{
+      if(!node.isConnected||document.hidden)return;
+      const left=Math.ceil((until-performance.now())/1000);
+      node.textContent=left>0?cooldownText({...task,cooldown:left}):' · Проверяем доступность…';
+      if(left>0)ticker=setTimeout(tick,1000);
+    };
+    ticker=setTimeout(tick,1000);
+  }
   function field(group,k,v){
     const line=E('div','xi-field');
     line.append(E('span','',k),E('span','xi-value',v));group.append(line);
@@ -158,7 +211,36 @@
     main.append(button('Включить сохранение',()=>change('enable',
       'Разрешить сохранение новых сообщений из ваших подключённых личных диалогов на сервере XASS?'),'xi-primary'));
   }
+  function reportPanel(main,st,expanded){
+    const panel=E('details','xi-report');
+    panel.append(E('summary','','Отчёт о доставке'),
+      E('p','xi-note','Только настройки и результат проверки. Без текста переписки, имён и ID. Отчёт никуда не отправляется.'));
+    const report=deliveryReport(st);
+    const preview=E('textarea','xi-report-text');
+    preview.readOnly=true;
+    preview.spellcheck=false;
+    preview.rows=9;
+    preview.setAttribute('aria-label','Отчёт о доставке');
+    const status=E('p','xi-note');
+    status.role='status';
+    const copy=button('Скопировать отчёт',async()=>{
+      try{
+        if(!report || typeof X()?.copyText!=='function' || await X().copyText(report)===false)
+          throw Error('Clipboard unavailable');
+        status.textContent='Отчёт скопирован';
+      }catch{
+        if(!panel.isConnected)return;
+        preview.value=report;
+        preview.focus();preview.select();
+        status.textContent='Скопируйте выделенный текст вручную.';
+      }
+    },'xi-action');
+    preview.value=report;
+    panel.open=expanded;
+    panel.append(preview,copy,status);main.append(panel);
+  }
   function settings(st){
+    const expanded=!!root.querySelector('.xi-report')?.open;
     const main=shell();
     if(st.enabled){
       main.append(E('h2','','Уведомления'));
@@ -186,7 +268,7 @@
     if(Number.isInteger(st.lag))field(d,'Ответ Telegram',lagText(st.lag)).classList.add('xi-lag');
     field(d,'Telegram Business',st.connected?'Есть привязка':'Нет привязки');
     if(st.enabled){
-      field(d,'Сохранение',({SAVE_FULL:'Текст и файлы',SAVE_BASIC:'Текст',SAVE_PRIVATE_ONLY:'Личные чаты'})[st.mode]||'Выключено на сервере');
+      field(d,'Сохранение',modes[st.mode]||'Выключено на сервере');
       field(d,'Тихие часы',st.quiet?'Сейчас действуют':'Не действуют');
       for(const [k,v] of [['create','Сообщение'],['edit','Правка'],['delete','Удаление']]) field(d,v,date(st.events[k]));
     }
@@ -208,11 +290,13 @@
       st.last.has_text?'Отправить одну карточку с текстом последнего удаления в вашу личку с ботом?':
         'Сохранённого текста нет. Отправить в вашу личку с ботом доступные сведения об удалении?');
     if(task){
-      const what={test:'Тест',replay:'Повтор',binding:'Привязка'}[task.kind];
+      const what=requests[task.kind];
       const result=E('p','xi-note',(what||'Запрос')+' · '+date(task.at)+'\n'+(outcomes[task.state]||'Нет ответа'));
-      result.append(E('span','xi-wait',cooldownText(task)));
+      const wait=E('span','xi-wait',cooldownText(task));
+      wait.setAttribute('aria-live','off');result.append(wait);
       result.role='status';main.append(result);
     }
+    reportPanel(main,st,expanded);
     main.append(button('Обновить состояние',()=>update(),'xi-action'));
     if(st.enabled&&!needsKey()) main.append(button('Приостановить сохранение',()=>change('pause',
       'Новые сообщения и уведомления перестанут поступать. Текущая история сохранится, привязка дополнительных аккаунтов будет сброшена.'),'xi-action xi-danger'));
@@ -330,6 +414,7 @@
       if(page==='settings'){
         if(auto!==true || viewSignature(data)!==viewSignature(current)) settings(data);
         else refreshClocks(data);
+        countdown(data);
       }else if(!auto||current?.enabled!==data.enabled)archive(data);
       current=data;
     } catch(e){
@@ -342,7 +427,11 @@
   function open(which,initial){
     if(root.hidden) focus=document.activeElement;
     page=which;chat=null;dialogFilter='';dialogScroll=0;
-    if(initial){current=initial;which==='settings'?settings(initial):archive(initial);schedule();return;}
+    if(initial){
+      current=initial;
+      if(which==='settings'){settings(initial);countdown(initial);}else archive(initial);
+      schedule();return;
+    }
     shell().append(E('p','xi-note','Открываем архив…'),button('Обновить',()=>update(),'xi-action'));
     update();
   }
