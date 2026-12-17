@@ -603,7 +603,9 @@ class NativeAudio:
 
 
 class MusicPlayer:
-    def __init__(self, *, audio_factory=NativeAudio, client_factory=create_http_client, cache_parent=None):
+    def __init__(self, *, audio_factory=NativeAudio, client_factory=create_http_client, cache_parent=None,
+                 ui_main_thread=True):
+        self._ui_main_thread = ui_main_thread
         self._audio_factory = audio_factory
         self._client_factory = client_factory
         self._cache_parent = cache_parent
@@ -768,7 +770,7 @@ class MusicPlayer:
         # Tk normally owns the Python main thread.  It must never wait for a
         # native WASAPI close; desktop playback opens are dispatched to the
         # local command pump instead.  Fail closed if a legacy caller tries.
-        if threading.current_thread() is threading.main_thread():
+        if self._ui_main_thread and threading.current_thread() is threading.main_thread():
             raise MusicError("Аудиоустройство ещё освобождается. Повторите попытку")
         if not completed.wait(DEVICE_CLOSE_WAIT_SECONDS):
             raise MusicError("Аудиоустройство не успело освободиться. Повторите попытку")

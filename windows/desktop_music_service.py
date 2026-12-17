@@ -99,7 +99,9 @@ class MusicService:
         self.host_lock = FileLock(self.ownership.folder / "host.lock")
         if not self.host_lock.acquire():
             raise ValueError("Локальный плеер уже запущен")
-        self.player = player or MusicPlayer()
+        # This is the stdin command pipe, not the WinUI dispatcher. After EOF
+        # wait for the bounded WASAPI close before a quick replay or seek.
+        self.player = player or MusicPlayer(ui_main_thread=False)
         self.player.set_ownership(self.ownership)
         self.adapter = adapter
         self.queue = []

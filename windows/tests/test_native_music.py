@@ -118,6 +118,48 @@ class MusicServiceTests(unittest.TestCase):
         self.assertEqual(self.request("resume")["state"], "playing")
         self.assertEqual(self.request("snapshot")["position"], 0)
 
+    def test_pipe_replay_waits_for_previous_output_to_close(self):
+        # The native pipe is a separate process whose main thread is not Tk.
+        # Hold the driver in close() past EOF until the replay request waits.
+        self.service.close()
+        make_player = mp.MusicPlayer
+        with patch.object(mp, "MusicPlayer", side_effect=lambda **kw: make_player(audio_factory=lambda: self.audio, **kw)):
+            self.service = service.MusicService(ROOT / "pc_client", self.root)
+        self.player = self.service.player
+        self.request("open", paths=[str(self.file("closing.wav"))])
+        self.wait_state("playing")
+        device = self.audio.devices[-1]
+        closed = threading.Event()
+        release = threading.Event()
+        def closing():
+            release.wait(3)
+            device.running = False
+            closed.set()
+        device.close = closing
+        self.player._progress["ended"] = True
+        self.assertEqual(self.request("snapshot")["state"], "ended")
+        done = self.player._device_close_event
+        wait = done.wait
+        def finish_close(timeout):
+            self.assertEqual(len(self.audio.devices), 1)
+            self.assertTrue(device.running)
+            self.assertEqual(timeout, mp.DEVICE_CLOSE_WAIT_SECONDS)
+            release.set()
+            return wait(timeout)
+        try:
+            with patch.object(done, "wait", return_value=False):
+                with self.assertRaises(mp.MusicError):
+                    self.request("resume")
+            self.assertEqual(len(self.audio.devices), 1)
+            with patch.object(done, "wait", side_effect=finish_close):
+                self.assertEqual(self.request("resume")["state"], "playing")
+            self.assertTrue(closed.is_set())
+            self.assertEqual(len(self.audio.devices), 2)
+            self.assertEqual(self.request("snapshot")["position"], 0)
+        finally:
+            release.set()
+            closed.wait(2)
+
     def test_invalid_paths_signatures_empty_and_symlink_ancestors(self):
         path = self.file("a.wav")
         invalid = ["https://example/a.wav", "relative.wav", str(self.root / "missing.wav")]
