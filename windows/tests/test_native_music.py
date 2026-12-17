@@ -72,6 +72,35 @@ class MusicServiceTests(unittest.TestCase):
     def cast(self, state="playing", **extra):
         (self.root / "music-playback.json").write_text(json.dumps({"state": state, "track_id": 7, "title": "Сервер", "position_sec": 0, "duration_sec": 100, "volume": 50, **extra}), encoding="utf-8")
 
+    def test_vorbis_duration_uses_unicode_path_and_releases_readonly_mapping(self):
+        import miniaudio
+
+        engine = object.__new__(mp.NativeAudio)
+        engine.ma = miniaudio
+        folder = self.root / "Музыка"
+        folder.mkdir()
+        original = folder / "Проверка.OGG"
+        header = b"OggS" + b"\0" * 50
+        original.write_bytes(header)
+
+        def probe(view):
+            self.assertEqual(bytes(miniaudio.ffi.buffer(view)), header)
+            return type("Metadata", (), {"duration": 12.5})()
+
+        # stb_vorbis_open_filename uses a narrow filename on Windows. The
+        # duration probe must see the same bytes as the wide-path PCM decoder.
+        with patch.object(miniaudio, "get_file_info", side_effect=AssertionError("narrow path")), \
+                patch.object(miniaudio, "vorbis_get_info", side_effect=probe):
+            self.assertEqual(engine.duration(original), 12.5)
+            with patch.object(mp, "MAX_DOWNLOAD_BYTES", len(header) - 1):
+                with self.assertRaises(mp.MusicError):
+                    engine.duration(original)
+        with patch.object(miniaudio, "vorbis_get_info", side_effect=miniaudio.DecodeError("bad tag")):
+            with self.assertRaises(miniaudio.DecodeError):
+                engine.duration(original)
+        moved = original.rename(folder / "Готово.ogg")
+        self.assertEqual(moved.read_bytes(), header)
+
     def test_offline_open_multiple_formats_history_wrap_missing_and_originals(self):
         files = [self.file(f"трек{i}.{extension}") for i, extension in enumerate(("wav", "mp3", "flac", "ogg"))]
         self.request("open", paths=list(map(str, files))); self.wait_state("playing")

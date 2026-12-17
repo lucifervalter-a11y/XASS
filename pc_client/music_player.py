@@ -10,6 +10,7 @@ import atexit
 import hashlib
 import ipaddress
 import math
+import mmap
 import os
 import re
 import tempfile
@@ -585,7 +586,19 @@ class NativeAudio:
         return rows, ids
 
     def duration(self, path: Path) -> float:
-        value = float(self.ma.get_file_info(str(path)).duration)
+        if path.suffix.lower() == ".ogg":
+            # miniaudio 1.71 streams with a wide Windows path, but its Vorbis
+            # metadata reader uses fopen(char*). Probe the actual file without
+            # copying a full album into memory or guessing the system codepage.
+            with path.open("rb") as source:
+                size = os.fstat(source.fileno()).st_size
+                if not 0 < size <= MAX_DOWNLOAD_BYTES:
+                    raise MusicError("Аудиофайл пустой или больше 256 МБ")
+                with mmap.mmap(source.fileno(), size, access=mmap.ACCESS_READ) as audio:
+                    with self.ma.ffi.from_buffer("unsigned char[]", audio) as data:
+                        value = float(self.ma.vorbis_get_info(data).duration)
+        else:
+            value = float(self.ma.get_file_info(str(path)).duration)
         if not math.isfinite(value) or not 0 < value <= 24 * 3600:
             raise MusicError("Не удалось определить длительность трека")
         return value
