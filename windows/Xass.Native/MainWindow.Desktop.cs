@@ -444,11 +444,10 @@ public sealed partial class MainWindow
 
     private void BuildComputerPanels()
     {
-        var overview = (StackPanel)OverviewPage.Content;
-        overview.Spacing = 14;
+        var overview = OverviewExtras;
         desktopGreeting.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
-        overview.Children.Insert(0, desktopGreeting);
-        overview.Children.Insert(2, DActions(
+        overview.Children.Add(desktopGreeting);
+        overview.Children.Add(DActions(
             StudioShortcut("Файлы", "files"), StudioShortcut("Этот компьютер", "device"),
             DButton("Уведомления ↗", () => StudioWebAsync("inbox-settings")),
             StudioShortcut("Обновления", "updates")));
@@ -456,7 +455,6 @@ public sealed partial class MainWindow
             DActions(DButton("Открыть XASS в браузере", OpenDesktopMiniAppAsync), DButton("Проверить связь", CheckDesktopHealthAsync),
                      StudioShortcut("Команды", "commands")))));
         overview.Children.Add(StudioCard(desktopEvents));
-        foreach (var label in overview.Children.OfType<TextBlock>()) if (label.Text.Contains("пока остаются")) label.Visibility = Visibility.Collapsed;
         var device = (StackPanel)((Border)DevicePage.Content).Child;
         device.Children.Add(processStatus); device.Children.Add(DButton("Обновить показатели и процессы", LoadDesktopProcessesAsync));
         processList.MaxHeight = 450; device.Children.Add(processList);
@@ -472,6 +470,7 @@ public sealed partial class MainWindow
         {
             if (!closed)
             {
+                OverviewStatus.Text = DeviceState.Text = "Нет свежих данных";
                 BindingTitle.Text = "Не удалось проверить подключение";
                 BindingSubtitle.Text = "Нет ответа локальной службы XASS. Проверьте пути в разделе «Дополнительно» или перезапустите приложение.";
             }
@@ -479,7 +478,8 @@ public sealed partial class MainWindow
         }
         if (closed) return;
         DeviceName.Text = DValue(result, "name", Environment.MachineName); DeviceState.Text = StateLabel(DValue(result, "state"));
-        OverviewStatus.Text = DeviceName.Text + " · " + DeviceState.Text;
+        OverviewDevice.Text = DeviceName.Text + "  ·  Этот ПК";
+        OverviewStatus.Text = DeviceState.Text;
         bool isLinked = result.TryGetProperty("paired", out var paired) && paired.ValueKind == JsonValueKind.True;
         ConnectionShortcut.Content = isLinked ? "Подключение" : "Подключить ПК";
         ShowBindingState(isLinked, DValue(result, "server"), DeviceName.Text, DeviceState.Text);

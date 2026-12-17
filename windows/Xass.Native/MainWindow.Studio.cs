@@ -27,13 +27,100 @@ public sealed partial class MainWindow
 
     private void StudioSizeChanged(object sender, SizeChangedEventArgs args)
     {
-        if (StudioMusicTile == null || StudioOrbits == null) return;
-        bool compact = args.NewSize.Width < 605;
-        Grid.SetColumnSpan(StudioPairTile, compact ? 2 : 1);
-        Grid.SetColumn(StudioMusicTile, compact ? 0 : 1);
-        Grid.SetColumnSpan(StudioMusicTile, compact ? 2 : 1);
-        Grid.SetRow(StudioMusicTile, compact ? 1 : 0);
-        StudioOrbits.Visibility = args.NewSize.Width >= (compact ? 395 : 670) ? Visibility.Visible : Visibility.Collapsed;
+        double width = args.NewSize.Width;
+        if (width <= 0 || OverviewArtFrame is null) return;
+        bool stacked = width < 670;
+        Grid.SetRow(OverviewActions, stacked ? 1 : 0);
+        Grid.SetColumn(OverviewActions, stacked ? 0 : 1);
+        Grid.SetColumnSpan(OverviewActions, stacked ? 2 : 1);
+        Grid.SetColumnSpan(OverviewHeading, stacked ? 2 : 1);
+        OverviewActions.HorizontalAlignment = stacked ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+        StudioOverview.ColumnSpacing = stacked ? 0 : width < 880 ? 24 : 56;
+        Grid.SetColumnSpan(OverviewDetails, stacked ? 2 : 1);
+        Grid.SetColumn(OverviewArtFrame, stacked ? 0 : 1);
+        Grid.SetColumnSpan(OverviewArtFrame, stacked ? 2 : 1);
+        Grid.SetRow(OverviewArtFrame, stacked ? 1 : 0);
+        OverviewArtFrame.HorizontalAlignment = stacked ? HorizontalAlignment.Center : HorizontalAlignment.Right;
+        double side = stacked ? Math.Min(248, width) : Math.Min(444, Math.Floor(width * .40));
+        if (OverviewArtFrame.Width != side) OverviewArtFrame.Width = OverviewArtFrame.Height = side;
+        OverviewTrack.FontSize = Math.Clamp(width / 20, 28, 54);
+        OverviewArtist.FontSize = stacked ? 18 : 23;
+    }
+
+    private void OpenOverviewDevice(object sender, RoutedEventArgs args) => SelectDesktopPage("device");
+
+    private void OverviewExchangeClick(object sender, RoutedEventArgs args)
+    {
+        // Navigation only: no automatic pairing, file transfer or screen consent.
+        OpenExchange(sender, args);
+        exchangeHint.Text = sender is Button { Tag: "screen" }
+            ? "Свяжите устройства, затем откройте панель показа. На втором устройстве нужно разрешить показ."
+            : "Свяжите устройства, затем нажмите «Выбрать файл». Получатель подтвердит передачу.";
+    }
+
+    // One transport, one queue and one set of event handlers. Move the controls
+    // between hosts without restarting playback or sending a service command.
+    private void PlaceOverviewTransport(bool overview)
+    {
+        if (overview && OverviewTransportSlot.Child is null)
+        {
+            musicTransportCard.Child = null;
+            OverviewTransportSlot.Child = musicTransport;
+            Grid.SetRow(musicTransportControls, 0);
+            Grid.SetColumn(musicTransportControls, 0);
+            Grid.SetColumnSpan(musicTransportControls, 2);
+            Grid.SetRow(musicTransportTimeline, 1);
+            Grid.SetColumnSpan(musicTransportTimeline, 2);
+            musicTransportControls.HorizontalAlignment = HorizontalAlignment.Left;
+            musicTransportButtons.Spacing = 8;
+            musicElapsed.FontSize = musicDuration.FontSize = 14;
+        }
+        else if (!overview && OverviewTransportSlot.Child is not null)
+        {
+            OverviewTransportSlot.Child = null;
+            musicTransportCard.Child = musicTransport;
+            Grid.SetRow(musicTransportTimeline, 0);
+            musicTransportControls.HorizontalAlignment = HorizontalAlignment.Center;
+            musicTransportButtons.Spacing = 3;
+            musicElapsed.FontSize = musicDuration.FontSize = 11;
+            // Restore the dock immediately if this page already has a measured
+            // viewport. Its SizeChanged handler does the first layout otherwise.
+            UpdateMusicLayout(new Windows.Foundation.Size(musicViewport.ActualWidth, musicViewport.ActualHeight));
+        }
+    }
+
+    private void RefreshOverviewCover()
+    {
+        // Share the validated decoded source, never fetch a second image.
+        var source = musicState is "playing" or "paused" or "ended" ? musicCover.Source : null;
+        if (OverviewCover.Source != source) OverviewCover.Source = source;
+        OverviewArtFallback.Visibility = source is null ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void RefreshOverviewPlayer()
+    {
+        bool track = musicState is "playing" or "paused" or "ended";
+        OverviewKicker.Text = musicState switch
+        {
+            "playing" => "Сейчас играет",
+            "paused" => "На паузе",
+            "ended" => "Трек завершён",
+            _ => "Музыка"
+        };
+        OverviewTrack.Text = track ? (string.IsNullOrWhiteSpace(musicTitle.Text) ? "Без названия" : musicTitle.Text)
+            : musicState switch
+            {
+                "loading" => "Загрузка…",
+                "unavailable" => "Плеер недоступен",
+                "error" => "Ошибка воспроизведения",
+                _ => "Ничего не играет"
+            };
+        OverviewArtist.Text = track ? musicArtist.Text : "";
+        OverviewArtist.Visibility = string.IsNullOrWhiteSpace(OverviewArtist.Text) ? Visibility.Collapsed : Visibility.Visible;
+        StudioMusicCaption.Visibility = OverviewLibrary.Visibility = track ? Visibility.Collapsed : Visibility.Visible;
+        OverviewMusicError.Text = musicError.Text;
+        OverviewMusicError.Visibility = musicError.Visibility;
+        RefreshOverviewCover();
     }
 
     private void OpenExchange(object sender, RoutedEventArgs args) => SelectDesktopPage("exchange");
@@ -181,7 +268,7 @@ public sealed partial class MainWindow
         exchangeCompare.Visibility = Show(phase == "compare" && exchange?.Accepted == false);
         exchangeEnd.Visibility = Show(phase != "finished");
         exchangeStart.Visibility = Show(phase == "finished");
-        exchangeSaved.Visibility = Show(phase=="finished" && !NativeRuntimeMode.IsTestMode && File.Exists(DevicePairPath));
+        OverviewSavedPair.Visibility = exchangeSaved.Visibility = Show(phase=="finished" && !NativeRuntimeMode.IsTestMode && File.Exists(DevicePairPath));
         exchangeLive.Visibility = Show(phase == "live");
         if (phase == "finished") { exchangeText.Text = ""; exchangeLog.Items.Clear(); }
         var item = exchange?.File;

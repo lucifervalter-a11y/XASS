@@ -79,6 +79,8 @@ public sealed partial class MainWindow
     {
         BuildMusicWorkspace();
         desktopMusicActive = true;
+        musicCover.RegisterPropertyChangedCallback(Image.SourceProperty, (_, _) => RefreshOverviewCover());
+        PlaceOverviewTransport(OverviewPage.Visibility == Visibility.Visible);
         musicTimer.Tick += async (_, _) =>
         {
             if (closed) return;
@@ -113,6 +115,7 @@ public sealed partial class MainWindow
     private async void OnDesktopMusicNavigated(string page)
     {
         musicPageVisible = page == "music";
+        if (desktopMusicActive) PlaceOverviewTransport(page == "overview");
         if(!musicPageVisible)labelGeneration++;
         if (!desktopMusicActive || !musicPageVisible) return;
         if(collection is not null && DateTime.UtcNow<libraryDue)
@@ -249,6 +252,7 @@ public sealed partial class MainWindow
             : musicCatalogLoaded ? "Треки не найдены. Измените запрос."
             : "Библиотека недоступна. Проверьте сеть и нажмите «Искать».";
         musicFollow.IsEnabled = musicLyricRows.Any(row => row.Time is not null);
+        RefreshOverviewPlayer();
     }
 
     private async Task ApplyDesktopMusicAsync(JsonElement snap)
@@ -262,10 +266,8 @@ public sealed partial class MainWindow
         string key = musicOwner + snap.GetProperty("track_id") + title + artist + snap.GetProperty("current_index");
         if (key != musicTrackKey) musicSeekDirty = false;
         musicTrackKey = key;
-        if (musicState is "playing" or "paused") StudioMusicCaption.Text = title;
         musicTitle.Text = title; musicArtist.Text = artist;
         musicArtist.Visibility = string.IsNullOrWhiteSpace(artist) ? Visibility.Collapsed : Visibility.Visible;
-        OverviewTrack.Text = string.IsNullOrWhiteSpace(artist) ? title : $"{title} · {artist}";
         if (musicHistory.Observe(musicState,key,title,artist,DateTimeOffset.Now))
         {
             musicHistoryList.ItemsSource = musicHistory.Entries.ToList();
