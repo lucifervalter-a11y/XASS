@@ -155,22 +155,29 @@ jobs:
           repo="repos/$GITHUB_REPOSITORY"
           test "$(gh api "$repo/git/ref/tags/$TAG" --jq .object.sha)" = "$PACKAGE_SHA"
           request="$RUNNER_TEMP/preview.json"
-          jq -n --arg rev "$PACKAGE_SHA" --arg tag "$TAG" --rawfile notes INSTALL-RU.md \
+          # The verified tag already exists; use the workflow HEAD just for draft metadata.
+          # The tag must still point at the exact package revision before publishing.
+          jq -n --arg rev "$GITHUB_SHA" --arg tag "$TAG" --rawfile notes INSTALL-RU.md \
             '{tag_name:$tag, target_commitish:$rev, draft:true, prerelease:true, make_latest:"false",
               name:"XASS 0.22.0 · Бета 1 — Windows, iOS, Android, macOS и Linux", body:$notes}' > "$request"
           if ! gh api --method POST "$repo/releases" --input "$request" > "$RUNNER_TEMP/draft.json" 2>"$RUNNER_TEMP/status"; then
             code="$(grep -oE 'HTTP [0-9]{3}' "$RUNNER_TEMP/status" | head -1 || true)"
-            echo "::error::Creating a new draft failed: ${code:-unknown status}"
+            category="unknown"
+            for reason in 'not accessible by integration' 'workflow' 'denied' 'protected' 'rate limit' 'abuse' 'forbidden' 'disabled' 'already_exists'; do
+              if grep -Fqi "$reason" "$RUNNER_TEMP/status" "$RUNNER_TEMP/draft.json"; then category="$reason"; break; fi
+            done
+            echo "::error::Creating a new draft failed: ${code:-unknown status} ($category)"
             exit 1
           fi
-          id="$(jq -er --arg tag "$TAG" --arg rev "$PACKAGE_SHA" \
+          id="$(jq -er --arg tag "$TAG" --arg rev "$GITHUB_SHA" \
             'select(.draft and .prerelease and .tag_name==$tag and .target_commitish==$rev and (.assets|length)==0) | .id' "$RUNNER_TEMP/draft.json")"
           [[ "$id" =~ ^[0-9]+$ ]]
           endpoint="$repo/releases/$id"
+          test "$(gh api "$repo/git/ref/tags/$TAG" --jq .object.sha)" = "$PACKAGE_SHA"
           echo "::notice::Verified the unpublished preview for the existing tag"
           gh release upload "$TAG" -R "$GITHUB_REPOSITORY" "${files[@]}"
           echo "::notice::Staged an unpublished preview. Verifying all ten upload digests"
-          gh api "$endpoint" | jq -e --arg rev "$PACKAGE_SHA" --arg tag "$TAG" \
+          gh api "$endpoint" | jq -e --arg rev "$GITHUB_SHA" --arg tag "$TAG" \
             '.draft and .prerelease and .tag_name==$tag and .target_commitish==$rev and (.assets|length)==10 and all(.assets[]; .state=="uploaded" and .size>0)' >/dev/null
           gh api "$endpoint" | jq -r '.assets[] | ((.digest|ltrimstr("sha256:")) + "  " + .name)' | LC_ALL=C sort > "$RUNNER_TEMP/remote"
           diff -u "$RUNNER_TEMP/local" "$RUNNER_TEMP/remote"
