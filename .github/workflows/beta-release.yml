@@ -9,6 +9,12 @@ concurrency:
   group: publish-xass-022-beta-1
   cancel-in-progress: false
 
+env:
+  PACKAGE_SHA: "81f71bd0ead77abffbfb024e9118b6441cb046f1"
+  CLIENT_SHA: "04a2ed9d2709538350dc9d1aeeec998ddb35fdd4"
+  PC_RUN: "49966080079"
+  CLIENT_RUN: "49953698318"
+
 jobs:
   guard:
     if: github.repository == 'lucifervalter-a11y/XASS' && github.event.repository.private == false && github.ref == 'refs/heads/preview/xass-0.22.0' && github.event.head_commit.message == 'Verify and publish XASS 0.22.0 beta 1 for five platforms'
@@ -19,61 +25,100 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
+          set -Eeuo pipefail
+          trap 'echo "::error::Verification failed at line $LINENO"' ERR
           gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' > "$RUNNER_TEMP/tags"
           if grep -Fxq 'native-test-0.22.0-beta.1' "$RUNNER_TEMP/tags"; then exit 1; fi
           gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/native-test-0.22.0-beta.1" --jq '.[].ref' > "$RUNNER_TEMP/refs"
           if grep -Fxq 'refs/tags/native-test-0.22.0-beta.1' "$RUNNER_TEMP/refs"; then exit 1; fi
 
-  windows:
-    needs: guard
-    uses: ./.github/workflows/windows-channel-release.yml
-    with:
-      release_bundle: true
-  apple:
-    needs: guard
-    uses: ./.github/workflows/apple-preview.yml
-    with:
-      release_bundle: true
-  mobile_and_linux:
-    needs: guard
-    uses: ./.github/workflows/studio-preview.yml
-
   prepare:
-    needs: [windows, apple, mobile_and_linux]
+    needs: guard
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          fetch-depth: 8
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /scripts/assemble_beta.py
             /docs/INSTALL-RU.md
-      - uses: actions/download-artifact@v6
-        with:
-          name: xass-native-channel-delivery-${{ github.run_id }}-${{ github.run_attempt }}
-          path: checked/windows
-      - uses: actions/download-artifact@v6
-        with:
-          name: XASS-0.22.0-apple-preview
-          path: checked/apple
-      - uses: actions/download-artifact@v6
-        with:
-          name: XASS-0.22.0-android-preview
-          path: checked/android
-      - uses: actions/download-artifact@v6
-        with:
-          name: XASS-0.22.0-linux-preview
-          path: checked/linux
+      - name: Confirm platform inputs and verify pinned artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          trap 'echo "::error::Verification failed at line $LINENO"' ERR
+          repo="repos/$GITHUB_REPOSITORY"
+          check_run() {
+            local run=$1 revision=$2 path=$3
+            gh api "$repo/actions/runs/$run" | jq -e --arg rev "$revision" --arg path "$path" --arg repo "$GITHUB_REPOSITORY" '
+              .head_sha==$rev and .head_branch=="preview/xass-0.22.0" and .event=="push" and
+              .path==$path and .head_repository.full_name==$repo and .repository.full_name==$repo and
+              .run_attempt==1 and .status=="completed"' >/dev/null
+            gh api "$repo/actions/runs/$run/attempts/1/jobs?per_page=100" > "$RUNNER_TEMP/$run-jobs"
+          }
+          job_ok() {
+            jq -e --arg name "$2" '
+              [.jobs[]|select(.name==$name and .conclusion=="success")] | length==1' "$RUNNER_TEMP/$1-jobs" >/dev/null
+          }
+          # These are immutable ZIPs from our own read-only builds, not the
+          # outputs of a fork. Verify both contents and origin before opening.
+          take() {
+            local run=$1 rev=$2 name=$3 id=$4 digest=$5 dest=$6
+            gh api "$repo/actions/artifacts/$id" | jq -e --arg name "$name" --arg rev "$rev" \
+              --argjson run "$run" --arg hash "sha256:$digest" --argjson id "$id" '
+              (.expired==false) and .id==$id and .name==$name and .digest==$hash and
+              .workflow_run.id==$run and .workflow_run.head_sha==$rev and
+              .workflow_run.head_repository_id==.workflow_run.repository_id' >/dev/null
+            local file="$RUNNER_TEMP/$id.zip"
+            gh api "$repo/actions/artifacts/$id/zip" > "$file"
+            echo "$digest  $file" | sha256sum --strict -c -
+            mkdir -p "$dest"
+            python3 -I -m zipfile -e "$file" "$dest"
+            echo "::notice::Verified $name from build $run"
+          }
+          # Only the Windows player changed after the other four builds.
+          # The current push must change this release workflow and nothing else.
+          git merge-base --is-ancestor "$PACKAGE_SHA" HEAD
+          test "$(git rev-parse "$PACKAGE_SHA^")" = "4f408543cedb09ea9b5240af2fc7fb4a80714e36"
+          test "$(git rev-parse "$PACKAGE_SHA^^^")" = "$CLIENT_SHA"
+          git diff --quiet "$PACKAGE_SHA" HEAD -- . ':(exclude).github/workflows/beta-release.yml'
+          git diff --quiet "$CLIENT_SHA" "$PACKAGE_SHA" -- . \
+            ':(exclude)pc_client/music_player.py' \
+            ':(exclude)windows/MusicPresentation.Tests/Program.cs' \
+            ':(exclude)windows/Xass.Native/MainWindow.DesktopMusic.cs' \
+            ':(exclude)windows/Xass.Native/MainWindow.LocalMusic.cs' \
+            ':(exclude)windows/Xass.Native/Services/LocalMusicLibrary.cs' \
+            ':(exclude)windows/desktop_music_service.py' \
+            ':(exclude)windows/tests/test_native_music.py'
+          echo "::notice::Verified the source revisions"
+          check_run "$CLIENT_RUN" "$CLIENT_SHA" .github/workflows/beta-release.yml
+          job_ok "$CLIENT_RUN" "apple / preview"
+          job_ok "$CLIENT_RUN" "mobile_and_linux / android"
+          job_ok "$CLIENT_RUN" "mobile_and_linux / linux"
+          check_run "$PC_RUN" "$PACKAGE_SHA" .github/workflows/windows-channel-release.yml
+          job_ok "$PC_RUN" regressions
+          job_ok "$PC_RUN" delivery
+          gh api "$repo/actions/runs/$PC_RUN" --jq .conclusion | grep -Fxq success
+          take "$CLIENT_RUN" "$CLIENT_SHA" XASS-0.22.0-apple-preview 17071929794 a5466603d79a52b7b509312cc2256ae13573e3d3e999affc835cce78559e76af checked/apple
+          take "$CLIENT_RUN" "$CLIENT_SHA" XASS-0.22.0-android-preview 17070033732 8000a45d5462c285cb56df52763e52908f2887ad1feebeb9fdd5c8869f694694 checked/android
+          take "$CLIENT_RUN" "$CLIENT_SHA" XASS-0.22.0-linux-preview 17071117506 56d3cf6ab749a94185a519ba07f4fde0457862ba394d9300d8f4b867e00c7bf5 checked/linux
+          take "$PC_RUN" "$PACKAGE_SHA" xass-native-channel-delivery-49966080079-1 17077757103 5b7ab24bbbe0d75274063e1e5df3606d734105149f1f29a3f0a00e186ab55bcf checked/windows
       - name: Check platform packages, version, revision, digests and Windows rollback results
         run: |
-          set -euo pipefail
-          jq -e --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+          set -Eeuo pipefail
+          trap 'echo "::error::Verification failed at line $LINENO"' ERR
+          jq -e --arg run "$PC_RUN" --arg attempt "1" \
             '.run_id==$run and .run_attempt==$attempt and .publication_performed==false' \
             checked/windows/verification/verified-checks.json >/dev/null
-          python3 -I scripts/assemble_beta.py checked bundle "$GITHUB_SHA" docs/INSTALL-RU.md
+          python3 -I scripts/assemble_beta.py checked bundle "$PACKAGE_SHA" docs/INSTALL-RU.md
+          echo "::notice::Windows regression totals $(jq -c .python_totals checked/windows/verification/verified-checks.json)"
       - uses: actions/upload-artifact@v7
         with:
           name: checked-xass-beta-${{ github.sha }}
@@ -100,23 +145,28 @@ jobs:
           TAG: native-test-0.22.0-beta.1
         working-directory: release
         run: |
-          set -euo pipefail
+          set -Eeuo pipefail
+          trap 'echo "::error::Verification failed at line $LINENO"' ERR
           files=(XASS-Native-Test-Setup.exe XASS-Native-Test-Setup.exe.sha256 XASS-Native-Test-Setup.json native-test-update.json XASS-0.22.0-unsigned.ipa XASS-0.22.0-local-macOS.zip XASS-Android-0.22.0-preview.apk xass-studio_0.22.0_all.deb INSTALL-RU.md SHA256SUMS)
           for asset in "${files[@]}"; do test -f "$asset" && test ! -L "$asset" && test -s "$asset" || exit 1; done
           sha256sum --strict -c SHA256SUMS
           sha256sum "${files[@]}" | LC_ALL=C sort > "$RUNNER_TEMP/local"
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/preview/xass-0.22.0" --jq .object.sha)" = "$GITHUB_SHA"
-          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --draft \
+          echo "::notice::All local beta file checks passed, staging the single preview"
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$PACKAGE_SHA" --prerelease --latest=false --draft \
             --title "XASS 0.22.0 · Бета 1 — Windows, iOS, Android, macOS и Linux" \
             --notes-file INSTALL-RU.md "${files[@]}"
-          id="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -er --arg tag "$TAG" --arg rev "$GITHUB_SHA" \
+          echo "::notice::Staged an unpublished preview. Verifying all ten upload digests"
+          id="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -er --arg tag "$TAG" --arg rev "$PACKAGE_SHA" \
             '[.[] | select(.draft and .prerelease and .tag_name==$tag and .target_commitish==$rev)] |
              if length==1 then .[0].id else error("Unique beta draft not found") end')"
           [[ "$id" =~ ^[0-9]+$ ]]
           endpoint="repos/$GITHUB_REPOSITORY/releases/$id"
-          gh api "$endpoint" | jq -e --arg rev "$GITHUB_SHA" --arg tag "$TAG" \
+          gh api "$endpoint" | jq -e --arg rev "$PACKAGE_SHA" --arg tag "$TAG" \
             '.draft and .prerelease and .tag_name==$tag and .target_commitish==$rev and (.assets|length)==10 and all(.assets[]; .state=="uploaded" and .size>0)' >/dev/null
           gh api "$endpoint" | jq -r '.assets[] | ((.digest|ltrimstr("sha256:")) + "  " + .name)' | LC_ALL=C sort > "$RUNNER_TEMP/remote"
           diff -u "$RUNNER_TEMP/local" "$RUNNER_TEMP/remote"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/preview/xass-0.22.0" --jq .object.sha)" = "$GITHUB_SHA"
+          echo "::notice::Remote hashes verified. Publishing as a prerelease only"
           gh api -X PATCH "$endpoint" -F draft=false -F prerelease=true -f make_latest=false \
             | jq -e '.draft==false and .prerelease and (.assets|length)==10'
